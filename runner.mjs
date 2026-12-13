@@ -22,8 +22,8 @@ const FORBIDDEN_HOST_RE = new RegExp('(generative' + 'language\\.googleapis|aipl
 
 const ENDPOINTS = Object.freeze({
   sealion: { url: 'https://api.sea-lion.ai/v1/chat/completions', model: 'aisingapore/Gemma-SEA-LION-v4-27B-IT' },
-  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', model: 'llama-3.3-70b-versatile' },
   inferbase: { url: 'https://api.inferbase.ai/v1/chat/completions', model: 'deepseek-v4-flash:fp8' },
+  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', model: 'qwen/qwen3.8-27b' },
   ovh: { url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', model: 'Meta-Llama-3_3-70B-Instruct' },
   mistral: { url: 'https://api.mistral.ai/v1/chat/completions', model: 'mistral-small-latest' },
   cohere: { url: 'https://api.cohere.ai/compatibility/v1/chat/completions', model: 'command-a-03-2025' },
@@ -37,7 +37,7 @@ const ENDPOINTS = Object.freeze({
 });
 
 const ROLE_POOLS = Object.freeze({
-  student: ['sealion', 'groq', 'inferbase', 'ovh', 'mistral', 'zhipu', 'huggingface', 'siliconflow'],
+  student: ['sealion', 'inferbase', 'groq', 'ovh', 'mistral', 'zhipu', 'huggingface', 'siliconflow'],
   reflector: ['cohere', 'mistral', 'agnes', 'ovh'],
   judge: ['openrouter', 'kilo', 'typhoon'],
 });
@@ -108,50 +108,57 @@ async function signedPost(path, payload) {
   return json;
 }
 
-async function callPool(role, messages, laneOffset = 0, maxTokens = 320, maxTries = 4) {
+async function callPool(role, messages, laneOffset = 0, maxTokens = 320, maxTries = 8) {
   const pool = (ROLE_POOLS[role] || ROLE_POOLS.student).filter((p) => Boolean(pickKey(p)));
   if (pool.length === 0) return { ok: false, error: `NO_KEYS_${role}` };
-  const ordered = laneOffset === 0 ? pool : [...pool.slice(laneOffset % pool.length), ...pool.slice(0, laneOffset % pool.length)];
+  // Rotate across top 3 verified fast lanes, always keeping sealion/inferbase as guaranteed fallback
+  const topN = Math.min(3, pool.length);
+  const shift = laneOffset % topN;
+  const ordered = [...pool.slice(shift, topN), ...pool.slice(0, shift), ...pool.slice(topN)];
 
   const errs = [];
-  for (const plat of ordered.slice(0, maxTries)) {
-    const spec = ENDPOINTS[plat];
-    if (!spec) continue;
-    if (FORBIDDEN_PLATFORM_RE.test(plat) || FORBIDDEN_HOST_RE.test(spec.url)) {
-      throw new Error(`RULE7_VIOLATION_BLOCKED:${plat}`);
-    }
-    if ((cooldownUntil.get(plat) || 0) > Date.now()) continue;
-    const key = pickKey(plat);
-    if (!key) continue;
-
-    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
-    if (plat === 'openrouter') {
-      headers['HTTP-Referer'] = API_BASE || 'https://bangkok.scanners.cc';
-      headers['X-Title'] = 'Tama-v50-Runner';
-    }
-    const t0 = Date.now();
-    try {
-      const res = await fetch(spec.url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ model: spec.model, messages, temperature: 0.2, max_tokens: maxTokens }),
-        signal: AbortSignal.timeout(18_000),
-      });
-      const latencyMs = Date.now() - t0;
-      const body = await res.text();
-      if (!res.ok) {
-        cooldownUntil.set(plat, Date.now() + (res.status === 429 ? 65_000 : 300_000));
-        errs.push(`${plat}:HTTP_${res.status}`);
-        continue;
+  for (let round = 0; round < 2; round += 1) {
+    for (const plat of ordered.slice(0, Math.max(maxTries, ordered.length))) {
+      const spec = ENDPOINTS[plat];
+      if (!spec) continue;
+      if (FORBIDDEN_PLATFORM_RE.test(plat) || FORBIDDEN_HOST_RE.test(spec.url)) {
+        throw new Error(`RULE7_VIOLATION_BLOCKED:${plat}`);
       }
-      const parsed = JSON.parse(body);
-      const content = String(parsed?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-      if (!content) { errs.push(`${plat}:EMPTY`); continue; }
-      return { ok: true, platform: plat, requestedModel: `${plat}:${spec.model}`, content, latencyMs, paidHostCalls: 0 };
-    } catch (e) {
-      cooldownUntil.set(plat, Date.now() + 30_000);
-      errs.push(`${plat}:${String(e?.message || e).slice(0, 40)}`);
+      if ((cooldownUntil.get(plat) || 0) > Date.now()) continue;
+      const key = pickKey(plat);
+      if (!key) continue;
+
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
+      if (plat === 'openrouter') {
+        headers['HTTP-Referer'] = API_BASE || 'https://bangkok.scanners.cc';
+        headers['X-Title'] = 'Tama-v50-Runner';
+      }
+      const t0 = Date.now();
+      try {
+        const res = await fetch(spec.url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ model: spec.model, messages, temperature: 0.2, max_tokens: maxTokens }),
+          signal: AbortSignal.timeout(18_000),
+        });
+        const latencyMs = Date.now() - t0;
+        const body = await res.text();
+        if (!res.ok) {
+          const cdMs = res.status === 429 ? 8_000 : (res.status >= 400 && res.status < 500 ? 600_000 : 30_000);
+          cooldownUntil.set(plat, Date.now() + cdMs);
+          errs.push(`${plat}:HTTP_${res.status}`);
+          continue;
+        }
+        const parsed = JSON.parse(body);
+        const content = String(parsed?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+        if (!content) { errs.push(`${plat}:EMPTY`); continue; }
+        return { ok: true, platform: plat, requestedModel: `${plat}:${spec.model}`, content, latencyMs, paidHostCalls: 0 };
+      } catch (e) {
+        cooldownUntil.set(plat, Date.now() + 20_000);
+        errs.push(`${plat}:${String(e?.message || e).slice(0, 40)}`);
+      }
     }
+    if (round === 0) await new Promise((r) => setTimeout(r, 4500));
   }
   return { ok: false, error: errs.join('|') || 'ALL_COOLDOWN' };
 }
@@ -274,7 +281,7 @@ async function main() {
     const res = await callPool('student', [
       { role: 'system', content: sys },
       { role: 'user', content: promptText },
-    ], idx, 340, 4);
+    ], idx, 340, 8);
 
     if (!res.ok) return null;
     modelsUsed[res.requestedModel] = (modelsUsed[res.requestedModel] || 0) + 1;
