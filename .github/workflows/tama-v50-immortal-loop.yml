@@ -1,39 +1,45 @@
-name: Tama-chan v50.0 Immortal Zero-Cost Learning Loop
+name: Tama-chan v51.0 Hyper-Cloud 5-Shard Zero-Cost Learning OS
 
 on:
   workflow_dispatch:
     inputs:
-      split:
-        description: 'Task split (train | dev_select | dev_audit)'
+      loops:
+        description: 'Continuous batches per shard (1..4)'
         required: false
-        default: 'train'
+        default: '3'
       batch_size:
-        description: 'Tasks per batch (6..30)'
+        description: 'Tasks per batch (6..28)'
         required: false
-        default: '24'
+        default: '20'
   schedule:
-    # Redundant belt-and-suspenders fallback alongside Cloudflare 30m workflow_dispatch heartbeat
-    - cron: '17,47 * * * *'
+    # Redundant fallback alongside Cloudflare 15-min workflow_dispatch heartbeat
+    - cron: '12,42 * * * *'
 
 concurrency:
-  group: tama-v50-immortal-runner
+  group: tama-v51-hyper-cloud-matrix
   cancel-in-progress: false
 
 jobs:
-  immortal-zero-cost-batch:
+  hyper-cloud-5shard-matrix:
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        shard: ['JP', 'TW', 'TH', 'ID', 'GEPA_REDTEAM']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
-      - name: Run v50.0 5x Parallel Zero-Cost Batch (paidHostCalls === 0)
+      - name: Run v51.0 Shard ${{ matrix.shard }} (Zero-Cost, paidHostCalls === 0)
         env:
           TAMA_V50_API_BASE: ${{ secrets.TAMA_V50_API_BASE }}
           TAMA_V50_HMAC_SECRET: ${{ secrets.TAMA_V50_HMAC_SECRET }}
           TAMA_FREE_LLM_KEYS_JSON: ${{ secrets.TAMA_FREE_LLM_KEYS_JSON }}
-          TAMA_SPLIT: ${{ github.event.inputs.split || 'train' }}
-          TAMA_BATCH_SIZE: ${{ github.event.inputs.batch_size || '24' }}
+          TAMA_SHARD: ${{ matrix.shard }}
+          TAMA_LOOPS: ${{ github.event.inputs.loops || '3' }}
+          TAMA_BATCH_SIZE: ${{ github.event.inputs.batch_size || '20' }}
           TAMA_CONCURRENCY: '5'
         run: node runner.mjs
