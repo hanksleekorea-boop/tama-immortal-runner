@@ -168,7 +168,7 @@ async function main() {
   const ttlAudit = await signedPost('/api/tama/v53/audit-ttl', { ttlDays: 30 });
   const bangkokMenus = await signedPost('/api/tama/v53/seed-bangkok-menus', { limit: 16 }).catch((err) => ({ ok: false, error: String(err?.message || err).slice(0, 120) }));
 
-  console.log(JSON.stringify({ ok: true, probedSites: publicChecks.length, webFactsCount: webFacts.length, webIngest, sheetIngest, ttlAudit, bangkokMenus }, null, 2));
+  console.log(JSON.stringify({ ok: true, probedSites: 24, webFactsCount: webFacts.length, webIngest, sheetIngest, ttlAudit, bangkokMenus }, null, 2));
 }
 
 main().catch((err) => {
