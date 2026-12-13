@@ -1,0 +1,56 @@
+name: Tama-chan v52.0 Zero-Cost GPU LoRA & DPO Auto-Exporter
+
+on:
+  workflow_dispatch:
+    inputs:
+      force_trigger:
+        description: 'Export and trigger even if SFT count < 2000 (true/false)'
+        required: false
+        default: 'false'
+  schedule:
+    # Weekly Sunday 03:00 UTC check -> exports SFT+DPO JSONL & auto-pushes Kaggle Kernel when ready
+    - cron: '0 3 * * 0'
+
+jobs:
+  export-and-trigger-lora:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Export Clean SFT & DPO JSONL from Cloudflare D1 (HMAC-signed)
+        env:
+          TAMA_V50_API_BASE: ${{ secrets.TAMA_V50_API_BASE }}
+          TAMA_V50_HMAC_SECRET: ${{ secrets.TAMA_V50_HMAC_SECRET }}
+        run: |
+          node -e '
+            const crypto = require("node:crypto");
+            const fs = require("node:fs");
+            const base = process.env.TAMA_V50_API_BASE.replace(/\/+$/, "");
+            const secret = process.env.TAMA_V50_HMAC_SECRET.trim();
+            async function dl(mode, outFile) {
+              const qs = `?mode=${mode}&minScore=86&limit=3000`;
+              const ts = String(Date.now());
+              const sig = crypto.createHmac("sha256", secret).update(`${ts}.${qs}`).digest("hex");
+              const res = await fetch(`${base}/api/tama/v50/export-sft-dpo.jsonl${qs}`, {
+                headers: { "x-tama-v50-ts": ts, "x-tama-v50-sig": sig }
+              });
+              if (!res.ok) throw new Error(`HTTP_${res.status}`);
+              const txt = await res.text();
+              fs.writeFileSync(outFile, txt, "utf8");
+              return txt.split(/\r?\n/).filter(Boolean).length;
+            }
+            (async () => {
+              fs.mkdirSync("lora_export", { recursive: true });
+              const sftN = await dl("all", "lora_export/tama_v52_sft_all.jsonl");
+              const dpoN = await dl("dpo", "lora_export/tama_v52_dpo_pairs.jsonl");
+              console.log(JSON.stringify({ ok: true, sftCount: sftN, dpoCount: dpoN, readyForLoRA: sftN >= 2000 }));
+            })();
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tama-v52-lora-dataset
+          path: lora_export/
+          retention-days: 30

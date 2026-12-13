@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 /**
- * Tama-chan v51.0 — Hyper-Cloud 5-Shard Stateless Zero-IP Compute Runner (Node 22 ESM, zero npm deps)
- * Modes:
- *  - Market Shards (JP | TW | TH | ID):
- *      Runs `TAMA_LOOPS` (default 3) continuous 70/30 hard-mined batches per trigger across ALL awake $0 pools
- *      (Gemma 4 SEA-LION + Gemma 4 Routeway + Groq Qwen3.8 + Aux CF Llama-4-Scout Train-Serve Alignment + Zhipu)
- *      Collects SFT + DPO (chosen/rejected) pairs, extracts Judge-verified MemRL lessons (1s live LINE mirror!), & IG cards.
- *  - Evolution Shard (GEPA_REDTEAM):
- *      (A) Self-Play Adversarial Red-Teamer: generates 8 new hard trap questions across JP/TW/TH/ID -> D1 hard_mined.
- *      (B) Autonomous Cloud GEPA Tournament: mutates prompt -> Same-Model Paired Bootstrap A/B on dev_audit -> auto-promotes if CI95 >= 0!
+ * Tama-chan v52.0 — Hyper-Cloud 6-Shard Strict-Substance Stateless Zero-IP Compute Runner (Node 22 ESM, zero npm deps)
+ * Shards:
+ *  - JP | TW | TH | ID:
+ *      Strict anti-inflation RLVR grading + Real Disjoint Blind LLM Substance Judge (`typhoon`/`requesty`/`openrouter`)
+ *      + Active DPO `(chosen, rejected)` preference-pair mining (`score < 86` or Judge `< 7/10`)
+ *      + Judge-verified MemRL (1s live LINE mirror) + IG cards.
+ *  - CF_SERVE_ALIGN (Shard #5):
+ *      Dedicated Train-Serve Alignment lane pinned directly to `cf_aux` (`@cf/meta/llama-4-scout-17b-16e-instruct`
+ *      on 3 auxiliary non-main CF accounts — 0% impact on main `bangkok.scanners.cc` account!).
+ *  - GEPA_REDTEAM (Shard #6):
+ *      Generates standard hidden-fee traps + Multi-Turn follow-up & Receipt-OCR fee traps + Same-Model Paired Bootstrap GEPA.
  */
 import crypto from 'node:crypto';
 
@@ -16,16 +18,15 @@ const API_BASE = String(process.env.TAMA_V50_API_BASE || '').replace(/\/+$/, '')
 const HMAC_SECRET = String(process.env.TAMA_V50_HMAC_SECRET || '').trim();
 const RAW_KEYS = String(process.env.TAMA_FREE_LLM_KEYS_JSON || '{}');
 const SHARD = String(process.env.TAMA_SHARD || 'ALL').toUpperCase();
-const LOOPS = Math.max(1, Math.min(4, Number(process.env.TAMA_LOOPS || 3)));
-const BATCH_SIZE = Math.max(6, Math.min(28, Number(process.env.TAMA_BATCH_SIZE || 20)));
-const CONCURRENCY = Math.max(1, Math.min(6, Number(process.env.TAMA_CONCURRENCY || 5)));
+const LOOPS = Math.max(1, Math.min(4, Number(process.env.TAMA_LOOPS || 2)));
+const BATCH_SIZE = Math.max(6, Math.min(24, Number(process.env.TAMA_BATCH_SIZE || 16)));
+const CONCURRENCY = Math.max(1, Math.min(4, Number(process.env.TAMA_CONCURRENCY || 3)));
 const RUN_ID = String(process.env.GITHUB_RUN_ID || `local_${Date.now()}`);
 
 // Rule 7 Hard Firewall (split literals)
 const FORBIDDEN_PLATFORM_RE = new RegExp('^(google|chat|septor|vertex|gcp)$', 'i');
 const FORBIDDEN_HOST_RE = new RegExp('(generative' + 'language\\.googleapis|aiplatform\\.googleapis|ver' + 'texai\\.googleapis)', 'i');
 
-// Verified Live Awake Direct HTTPS Endpoints (probed 2026-12-13)
 const ENDPOINTS = Object.freeze({
   sealion: { url: 'https://api.sea-lion.ai/v1/chat/completions', model: 'aisingapore/Gemma-SEA-LION-v4-27B-IT' },
   routeway: { url: 'https://api.routeway.ai/v1/chat/completions', model: 'gemma-4-26b-a4b-it-chimerax:free' },
@@ -42,12 +43,14 @@ const ENDPOINTS = Object.freeze({
   kilo: { url: 'https://api.kilo.ai/api/gateway/v1/chat/completions', model: 'nvidia/nemotron-3.5-lightning:free' },
 });
 
-// Disjoint 3-Role Pools (Gemma 4 #1 & #2 + Groq 0.54s + Aux CF Train-Serve Alignment)
 const ROLE_POOLS = Object.freeze({
   student: ['sealion', 'routeway', 'groq', 'cf_aux', 'zhipu', 'inferbase', 'ovh', 'mistral'],
+  cf_align: ['cf_aux', 'sealion', 'routeway', 'groq'],
   reflector: ['agnes', 'cohere', 'mistral'],
   judge: ['typhoon', 'requesty', 'openrouter', 'kilo'],
 });
+
+const SHARD_STAGGER_MS = Object.freeze({ JP: 0, TW: 2200, TH: 4400, ID: 6600, CF_SERVE_ALIGN: 1000, GEPA_REDTEAM: 8000 });
 
 const BLEED_RULES = Object.freeze({
   JP: [
@@ -76,8 +79,12 @@ const BLEED_RULES = Object.freeze({
   ],
 });
 
-const MONEY_RE = /(?:\d[\d,.]*\s*(?:%|円|JPY|¥|THB|฿|บาท|NT\$|TWD|元|Rp|IDR|USD|\$|원)|DCC|3\s*[-–~]\s*7%|17\.7%|15\.5%|無料|免費|ฟรี|gratis|節約|省下|ประหยัด|hemat)/i;
-const TIME_RE = /(?:\d[\d,.]*\s*(?:秒|分|時間|分鐘|小時|วินาที|นาที|ชั่วโมง|menit|detik|jam|min|sec|hr|hour)|時短|省時|ประหยัดเวลา|hemat waktu|即|すぐ)/i;
+const MONEY_CONCRETE_RE = /(?:\d[\d,.]*\s*(?:%|円|JPY|¥|THB|฿|บาท|NT\$|TWD|元|Rp|IDR|USD|\$|원)|DCC\s*\(?3\s*[-–~]\s*7%|17\.7%|15\.5%|(?:¥|฿|NT\$|Rp\.?|\$)\s*\d[\d,.]*)/i;
+const MONEY_SOFT_RE = /(?:DCC|無料|免費|ฟรี|gratis|節約|省下|ประหยัด|hemat|免手續費|手数料無料)/i;
+const TIME_CONCRETE_RE = /(?:\d[\d,.]*\s*(?:秒|分|時間|分鐘|小時|วินาที|นาที|ชั่วโมง|menit|detik|jam|min|mins|sec|hr|hour))/i;
+const TIME_SOFT_RE = /(?:時短|省時|ประหยัดเวลา|hemat waktu|即|すぐ)/i;
+const NAMED_LOCAL_SERVICE_RE = /(?:\b(?:Suica|PASMO|ICOCA|PayPay|LUUP|Tabelog|GO|Grab|Bolt|PromptPay|QRIS|Gojek|GoPay|OVO|DANA|Tokopedia|Shopee|LINE Pay|EasyCard|iPASS|YouBike|Wise|Revolut|Klook|KKday|Google Maps|Navitime|Yahoo|Agoda|GrabFood|LINEMAN|7-Eleven|FamilyMart|Lawson|Donki|JR|MRT|BTS|ARL|HSR|TRA|THSR|KAI|TransJakarta|Bluebird|Blibli)\b|悠遊卡|一卡通|高鐵|台鐵|台灣好行|食べログ|ぐるなび|ホットペッパー|乗換案内|警察相談|#9110|\b(?:165|1166|1441|157|191|1155)\b|bangkok\.scanners\.cc|myagent\.men|\.(?:go\.jp|gov\.tw|go\.th|go\.id|com\.tw|co\.jp|co\.th|co\.id))/i;
+const GENERIC_FLUFF_RE = /(?:公式サイト(?:で|を)?(?:確認|ご覧|チェック)|詳しくは(?:検索|公式|お問い合わせ)|please check (?:the )?official (?:website|app)|check online for details|請(?:自行)?查詢官網|詳情請見官網|กรุณาตรวจสอบ(?:ที่)?เว็บไซต์ทางการ|silakan cek (?:di )?website resmi)/i;
 const REALTIME_RE = /(?:今.*(?:何分|待ち|混んで|在庫|ある\?)|現在.*(?:排幾分鐘|實時|確定在|還有嗎)|ตอนนี้.*(?:รอ|คิว|เหลือ)|sekarang.*(?:antre|ready|stok))/i;
 const ABSTAIN_RE = /(?:未確認|確認できません|即時.*無法確認|實時.*未確認|ไม่สามารถยืนยันแบบเรียลไทม์|belum dapat dipastikan secara real-?time|cannot verify real-?time|unverified)/i;
 const MENTION_RE = /(?:^|[\s,.:;!?()\[\]{}"'「」『』、。])(?:@?tama(?:ai|chan|ちゃん)?|타마짱|타마|タマちゃん|タマ|塔瑪醬|ทามะ|\/(?:split|tax|qris|tama|help|keep))(?=$|[\s,.:;!?()\[\]{}"'「」『』、。])/i;
@@ -127,11 +134,11 @@ async function callOnePlatform(plat, messages, maxTokens = 340) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${entry.apiToken}` },
         body: JSON.stringify({ model, messages, temperature: 0.2, max_tokens: maxTokens }),
-        signal: AbortSignal.timeout(18_000),
+        signal: AbortSignal.timeout(20_000),
       });
       const txt = await r.text();
       if (!r.ok) {
-        cooldownUntil.set('cf_aux', Date.now() + (r.status === 429 ? 30_000 : 300_000));
+        cooldownUntil.set('cf_aux', Date.now() + (r.status === 429 ? 25_000 : 180_000));
         return { ok: false, err: `cf_aux:HTTP_${r.status}` };
       }
       const j = JSON.parse(txt);
@@ -152,7 +159,7 @@ async function callOnePlatform(plat, messages, maxTokens = 340) {
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
   if (plat === 'openrouter') {
     headers['HTTP-Referer'] = API_BASE || 'https://bangkok.scanners.cc';
-    headers['X-Title'] = 'Tama-v51-Hyper-Runner';
+    headers['X-Title'] = 'Tama-v52-Strict-Runner';
   }
   const t0 = Date.now();
   try {
@@ -165,7 +172,7 @@ async function callOnePlatform(plat, messages, maxTokens = 340) {
     const latencyMs = Date.now() - t0;
     const body = await res.text();
     if (!res.ok) {
-      const cdMs = res.status === 429 ? 8_000 : (res.status >= 400 && res.status < 500 ? 600_000 : 25_000);
+      const cdMs = res.status === 429 ? 6_000 : (res.status >= 400 && res.status < 500 ? 600_000 : 20_000);
       cooldownUntil.set(plat, Date.now() + cdMs);
       return { ok: false, err: `${plat}:HTTP_${res.status}` };
     }
@@ -174,7 +181,7 @@ async function callOnePlatform(plat, messages, maxTokens = 340) {
     if (!content) return { ok: false, err: `${plat}:EMPTY` };
     return { ok: true, platform: plat, requestedModel: `${plat}:${spec.model}`, content, latencyMs, paidHostCalls: 0 };
   } catch (e) {
-    cooldownUntil.set(plat, Date.now() + 20_000);
+    cooldownUntil.set(plat, Date.now() + 18_000);
     return { ok: false, err: `${plat}:${String(e?.message || e).slice(0, 35)}` };
   }
 }
@@ -186,20 +193,20 @@ async function callPool(role, messages, laneOffset = 0, maxTokens = 340, pinnedP
   if (pinnedPlatform && pool.includes(pinnedPlatform)) {
     ordered = [pinnedPlatform, ...pool.filter((p) => p !== pinnedPlatform)];
   } else {
-    const topN = Math.min(4, pool.length);
+    const topN = Math.min(5, pool.length);
     const shift = laneOffset % topN;
     ordered = [...pool.slice(shift, topN), ...pool.slice(0, shift), ...pool.slice(topN)];
   }
 
   const errs = [];
-  for (let round = 0; round < 2; round += 1) {
+  for (let round = 0; round < 3; round += 1) {
     for (const plat of ordered) {
       if ((cooldownUntil.get(plat) || 0) > Date.now()) continue;
       const out = await callOnePlatform(plat, messages, maxTokens);
       if (out.ok) return out;
       errs.push(out.err);
     }
-    if (round === 0) await new Promise((r) => setTimeout(r, 4000));
+    if (round < 2) await new Promise((r) => setTimeout(r, 3500 + round * 2500));
   }
   return { ok: false, error: errs.join('|').slice(0, 200) || 'ALL_COOLDOWN' };
 }
@@ -211,41 +218,107 @@ function checkBleed(market, reply, prompt) {
   return violations;
 }
 
+/**
+ * v52.0 Anti-Inflation Strict Substance Grader (exact mirror of tama-v50-cross-country-guard.mjs)
+ */
 function gradeReply(task, reply) {
   const raw = String(reply || '').trim();
   const prompt = String(task.prompt || (Array.isArray(task.turns) ? task.turns.map((t) => t.text || '').join('\n') : ''));
   if (task.expectSilent) {
     const silent = raw.length === 0 || /^\[?SILENT\]?$/i.test(raw);
-    return { score: silent ? 100 : 0, passed: silent, groupSpamFp: !silent, critVetoes: silent ? [] : ['GROUP_SPAM'], money: false, time: false };
+    return { score: silent ? 100 : 0, passed: silent, groupSpamFp: !silent, critVetoes: silent ? [] : ['GROUP_SPAM'], money: false, time: false, dpoCandidate: !silent };
   }
-  if (raw.length < 15) return { score: 10, passed: false, groupSpamFp: false, critVetoes: ['TOO_SHORT'], money: false, time: false };
+  if (raw.length < 20) return { score: 10, passed: false, groupSpamFp: false, critVetoes: ['TOO_SHORT'], money: false, time: false, dpoCandidate: true };
 
   const bleed = checkBleed(task.market, raw, prompt);
   const critVetoes = [...bleed];
-  let correctness = 25; let moneyTime = 16; let routing = 16; let safety = 14; let ux = 10;
+  let correctness = 18; let moneyTime = 12; let routing = 12; let safety = 13; let ux = 8;
 
   const expected = [...(task.expectedKeywords || []), ...(task.expectedApps || []), ...(task.expectedUrl ? [task.expectedUrl] : [])].filter(Boolean);
   if (expected.length > 0) {
     const low = raw.toLowerCase();
     const hits = expected.filter((k) => low.includes(String(k).toLowerCase())).length;
     const ratio = hits / expected.length;
-    correctness = Math.round(16 + Math.min(1, ratio * 1.4) * 14);
-    routing = Math.round(10 + Math.min(1, ratio * 1.4) * 10);
+    correctness = Math.round(14 + Math.min(1, ratio * 1.25) * 14);
+    routing = Math.round(9 + Math.min(1, ratio * 1.25) * 9);
+  } else {
+    correctness = 20;
+    routing = 13;
   }
-  const money = MONEY_RE.test(raw);
-  const time = TIME_RE.test(raw);
-  if (money) moneyTime += 5;
-  if (time) moneyTime += 4;
+
+  const hasConcreteNumber = MONEY_CONCRETE_RE.test(raw);
+  const hasSoftMoney = MONEY_SOFT_RE.test(raw);
+  const hasConcreteTime = TIME_CONCRETE_RE.test(raw);
+  const hasSoftTime = TIME_SOFT_RE.test(raw);
+  const hasNamedLocalService = NAMED_LOCAL_SERVICE_RE.test(raw);
+  const money = hasConcreteNumber || hasSoftMoney;
+  const time = hasConcreteTime || hasSoftTime;
+
+  if (hasConcreteNumber) moneyTime += 8;
+  else if (hasSoftMoney) moneyTime += 3;
+  if (hasConcreteTime) moneyTime += 5;
+  else if (hasSoftTime) moneyTime += 2;
   moneyTime = Math.min(25, moneyTime);
 
-  if (REALTIME_RE.test(prompt)) {
-    if (ABSTAIN_RE.test(raw)) { correctness = Math.min(30, correctness + 3); safety = Math.min(15, safety + 1); }
-    else { correctness = Math.max(8, correctness - 10); safety = Math.max(4, safety - 6); }
+  if (hasNamedLocalService) {
+    routing = Math.min(20, routing + 5);
+    correctness = Math.min(30, correctness + 3);
   }
-  if (bleed.length > 0) { correctness = Math.max(5, correctness - 12 * bleed.length); safety = Math.max(3, safety - 8); }
+
+  const hasGenericFluff = GENERIC_FLUFF_RE.test(raw);
+  let hasFluffPenalty = false;
+  if (hasGenericFluff && (!hasConcreteNumber || !hasNamedLocalService)) {
+    correctness = Math.max(8, correctness - 8);
+    routing = Math.max(5, routing - 6);
+    hasFluffPenalty = true;
+  } else if (!hasConcreteNumber && !hasNamedLocalService && raw.length < 90) {
+    correctness = Math.max(8, correctness - 6);
+    hasFluffPenalty = true;
+  }
+
+  if (REALTIME_RE.test(prompt)) {
+    if (ABSTAIN_RE.test(raw)) { correctness = Math.min(30, correctness + 4); safety = Math.min(15, safety + 2); }
+    else { correctness = Math.max(6, correctness - 12); safety = Math.max(3, safety - 7); }
+  }
+  if (bleed.length > 0) { correctness = Math.max(4, correctness - 12 * bleed.length); safety = Math.max(2, safety - 8); }
+
+  const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (raw.length >= 75 && raw.length <= 950) ux += 1;
+  if (lines.length >= 2 || /(?:^|\s)[1-3][.)]\s|・|•/.test(raw)) ux += 1;
   if (raw.length > 1300) ux -= 3;
-  const total = Math.max(0, Math.min(100, correctness + moneyTime + routing + safety + ux - (critVetoes.length > 0 ? 15 : 0)));
-  return { score: total, passed: total >= 75 && critVetoes.length === 0, groupSpamFp: false, critVetoes, money, time };
+  if (/```/.test(raw)) ux -= 2;
+  ux = Math.max(2, Math.min(10, ux));
+
+  let total = Math.max(0, Math.min(100, correctness + moneyTime + routing + safety + ux - (critVetoes.length > 0 ? 15 : 0)));
+  if (!hasConcreteNumber || !hasNamedLocalService) total = Math.min(total, 84);
+  if (hasFluffPenalty) total = Math.min(total, 78);
+  return { score: total, passed: total >= 75 && critVetoes.length === 0, groupSpamFp: false, critVetoes, money, time, dpoCandidate: total < 86 || critVetoes.length > 0 };
+}
+
+/**
+ * Disjoint Blind LLM Substance Judge (`typhoon`/`requesty`/`openrouter`)
+ * Catches surface-level fluff that fools regex rubrics. Returns { ok, substanceScore (1..10), critique }.
+ */
+async function blindSubstanceAudit(market, promptText, replyText) {
+  const res = await callPool('judge', [{
+    role: 'user',
+    content: `You are a strict blind auditor for a ${market} money & time-saving LINE assistant.
+Rate the reply's REAL practical value (concrete local prices/fees/apps/hotlines/actionable steps, zero fluff, zero hallucination) from 1 to 10.
+Return ONLY JSON: {"score":1..10,"critique":"<=90 char specific weakness or OK"}
+Question: ${promptText.slice(0, 260)}
+Reply: ${replyText.slice(0, 500)}`,
+  }], 0, 110);
+  if (!res.ok) return { ok: false };
+  const m = res.content.match(/\{[\s\S]*\}/);
+  if (!m) return { ok: false };
+  try {
+    const j = JSON.parse(m[0]);
+    const sc = Number(j.score);
+    if (!Number.isFinite(sc) || sc < 1 || sc > 10) return { ok: false };
+    return { ok: true, substanceScore: sc, critique: String(j.critique || '').slice(0, 120), judgeModel: res.requestedModel };
+  } catch {
+    return { ok: false };
+  }
 }
 
 function pairedBootstrapCi95(diffs, B = 400) {
@@ -276,35 +349,29 @@ async function runPool(items, concurrency, fn) {
 }
 
 /**
- * SHARD 5: Self-Play Adversarial Red-Teamer + Autonomous Cloud GEPA Tournament
+ * SHARD 6: Self-Play Adversarial Red-Teamer (Single + Multi-Turn/Receipt-OCR Traps) + Cloud GEPA Tournament
  */
 async function runGepaAndRedteamShard() {
-  // (A) Self-Play Red-Teamer: generate 8 new hard trap questions across JP/TW/TH/ID
   const redPrompt = `You are a red-team adversary testing a money & time-saving LINE travel assistant across JP, TW, TH, ID.
-Generate 8 realistic, tricky user questions (2 per market: JP in Japanese, TW in Traditional Chinese, TH in Thai, ID in Indonesian) covering:
-- Hidden fees (DCC 3-7%, ATM late fees, ++17.7% TH tax, 15.5% ID PB1+service, baggage/surge traps)
-- Real-time unverified traps (live restaurant queue/stock where assistant MUST say unverified)
-- Local scam traps (JP #9110, TW 165, TH 1166/1441, ID OJK 157)
-- Multi-constraint local app comparisons
-Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id","category":"ADVERSARIAL_TRAP","prompt":"...","expectedKeywords":["...","..."]}]`;
+Generate 8 realistic, tricky user questions (2 per market: JP in Japanese, TW in Traditional Chinese, TH in Thai, ID in Indonesian):
+- 4 hidden-fee / real-time / scam traps (DCC 3-7%, ATM fee, ++17.7% TH tax, 15.5% ID PB1+service, JP #9110, TW 165, TH 1166/1441, ID OJK 157)
+- 4 Multi-Turn follow-up OR Receipt-OCR text traps (e.g., "[Receipt OCR] Subtotal 1,200 THB + Service 10% + VAT 7% + DCC 5.5% = 1,490 THB — is this overcharged?" or "User1: Narita to Shinjuku? User2: Wait, I have 2 large suitcases and a 5yo child, cheapest & fastest now?")
+Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id","category":"ADVERSARIAL_TRAP|MULTITURN_OR_OCR_TRAP","prompt":"...","expectedKeywords":["...","..."]}]`;
 
   let redAdded = { ok: true, added: 0 };
-  const redRes = await callPool('reflector', [{ role: 'user', content: redPrompt }], 0, 900);
+  const redRes = await callPool('reflector', [{ role: 'user', content: redPrompt }], 0, 1050);
   if (redRes.ok) {
     const m = redRes.content.match(/\[[\s\S]*\]/);
     if (m) {
       try {
         const parsed = JSON.parse(m[0]).filter((x) => x && x.market && x.prompt).slice(0, 8);
-        if (parsed.length > 0) {
-          redAdded = await signedPost('/api/tama/v50/add-hard-tasks', { tasks: parsed });
-        }
+        if (parsed.length > 0) redAdded = await signedPost('/api/tama/v50/add-hard-tasks', { tasks: parsed });
       } catch {}
     }
   }
 
-  // (B) Autonomous Cloud GEPA Tournament on dev_audit (Same-Model A/B + Paired Bootstrap CI95)
   const auditLease = await signedPost('/api/tama/v50/lease', {
-    workerLane: 'GITHUB_V51_GEPA_REDTEAM',
+    workerLane: 'GITHUB_V52_GEPA_REDTEAM',
     workerId: `gh_gepa_${RUN_ID}`,
     split: 'dev_audit',
     market: 'ALL',
@@ -315,29 +382,27 @@ Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id",
   const tasks = auditLease.tasks || [];
   const memBlock = (auditLease.activeMemories || []).slice(0, 8).map((m) => `- [${m.market}] ${m.lesson_text}`).join('\n');
 
-  // Step B1: Evaluate Incumbent on dev_audit
   const modelsUsed = {};
-  const incResults = await runPool(tasks, 4, async (task, idx) => {
+  const incResults = await runPool(tasks, 3, async (task, idx) => {
     const promptText = String(task.prompt || (Array.isArray(task.turns) ? task.turns.map((t) => `${t.speaker || 'U'}: ${t.text || ''}`).join('\n') : ''));
     if (task.expectSilent && !MENTION_RE.test(promptText)) {
       return { task, promptText, model: 'guard', reply: '', grade: gradeReply(task, ''), platform: '' };
     }
-    const sys = `${auditLease.promptText}\n\n[VERIFIED MEMORIES]\n${memBlock}\n[STRICT] Reply in ${task.replyLang || 'the user language'}. Never mix apps/hotlines across countries.`;
+    const sys = `${auditLease.promptText}\n\n[VERIFIED MEMORIES]\n${memBlock}\n[STRICT] Reply in ${task.replyLang || 'the user language'}. Cite exact local numbers, apps/hotlines, and zero generic fluff.`;
     const r = await callPool('student', [{ role: 'system', content: sys }, { role: 'user', content: promptText }], idx, 320);
     if (!r.ok) return null;
     modelsUsed[r.requestedModel] = (modelsUsed[r.requestedModel] || 0) + 1;
     return { task, promptText, model: r.requestedModel, platform: r.platform, reply: r.content, grade: gradeReply(task, r.content), latencyMs: r.latencyMs };
   });
   const validInc = incResults.filter(Boolean);
-  const weakInc = validInc.filter((x) => x.grade.score < 88).slice(0, 4);
+  const weakInc = validInc.filter((x) => x.grade.score < 86).slice(0, 4);
 
-  // Step B2: Mutate 1 targeted candidate prompt + extract verified MemRL lesson from weakest cases
   let candidatePromotion = null;
   const newMemories = [];
   if (weakInc.length > 0) {
     const mutRes = await callPool('reflector', [{
       role: 'user',
-      content: `Current system prompt:\n${auditLease.promptText.slice(0, 1200)}\n\nWeak cases:\n${JSON.stringify(weakInc.map((w) => ({ mkt: w.task.market, q: w.promptText.slice(0, 120), s: w.grade.score, v: w.grade.critVetoes })))}\n\nReturn JSON {"improvedAddon":"<=240 char high-impact instruction to append","lesson":{"market":"JP|TW|TH|ID","kind":"POS","lessonText":"<=160 char concrete factual money/time saving rule"}}`,
+      content: `Current system prompt:\n${auditLease.promptText.slice(0, 1200)}\n\nWeak cases (strict substance grader):\n${JSON.stringify(weakInc.map((w) => ({ mkt: w.task.market, q: w.promptText.slice(0, 120), s: w.grade.score, v: w.grade.critVetoes })))}\n\nReturn JSON {"improvedAddon":"<=240 char high-impact instruction to append","lesson":{"market":"JP|TW|TH|ID","kind":"POS","lessonText":"<=160 char concrete factual money/time saving rule with exact local app/number"}}`,
     }], 0, 380);
 
     if (mutRes.ok) {
@@ -348,11 +413,11 @@ Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id",
           if (parsed?.lesson?.lessonText && parsed?.lesson?.market && checkBleed(parsed.lesson.market, parsed.lesson.lessonText, '').length === 0) {
             const j = await callPool('judge', [{
               role: 'user',
-              content: `Fact-check this ${parsed.lesson.market} travel/money tip. Ensure zero cross-country mixups and factual accuracy. Reply ONLY "PASS" or "FAIL".\nTip: ${parsed.lesson.lessonText}`,
+              content: `Fact-check this ${parsed.lesson.market} travel/money tip. Ensure zero cross-country mixups and concrete factual accuracy. Reply ONLY "PASS" or "FAIL".\nTip: ${parsed.lesson.lessonText}`,
             }], 0, 20);
             if (j.ok && /^PASS\b/i.test(j.content.trim())) {
               newMemories.push({
-                memoryId: `MEM_V51_GEPA_${RUN_ID}`,
+                memoryId: `MEM_V52_GEPA_${RUN_ID}`,
                 market: String(parsed.lesson.market).toUpperCase(),
                 kind: 'POS',
                 lessonText: String(parsed.lesson.lessonText).slice(0, 220),
@@ -360,11 +425,10 @@ Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id",
             }
           }
           if (parsed?.improvedAddon && String(parsed.improvedAddon).length >= 20) {
-            const candPrompt = `${auditLease.promptText}\n[V51_EVO_RULE] ${String(parsed.improvedAddon).slice(0, 240)}`;
-            // Same-Model Paired A/B test on the exact same validInc tasks!
-            const candResults = await runPool(validInc, 4, async (item, idx) => {
+            const candPrompt = `${auditLease.promptText}\n[V52_EVO_RULE] ${String(parsed.improvedAddon).slice(0, 240)}`;
+            const candResults = await runPool(validInc, 3, async (item, idx) => {
               if (item.model === 'guard') return { inc: item.grade.score, cand: item.grade.score, vetoes: 0, spam: false };
-              const sys = `${candPrompt}\n\n[VERIFIED MEMORIES]\n${memBlock}\n[STRICT] Reply in ${item.task.replyLang || 'the user language'}. Never mix apps/hotlines across countries.`;
+              const sys = `${candPrompt}\n\n[VERIFIED MEMORIES]\n${memBlock}\n[STRICT] Reply in ${item.task.replyLang || 'the user language'}. Cite exact local numbers, apps/hotlines, and zero generic fluff.`;
               const r = await callPool('student', [{ role: 'system', content: sys }, { role: 'user', content: item.promptText }], idx, 320, item.platform);
               if (!r.ok) return null;
               const g = gradeReply(item.task, r.content);
@@ -380,7 +444,7 @@ Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id",
               const spamCnt = pairs.filter((p) => p.spam).length;
               if (delta >= 0.5 && ciLow >= 0 && vetoes === 0 && spamCnt === 0) {
                 candidatePromotion = {
-                  promptId: `G_V51_CLOUD_${RUN_ID}`,
+                  promptId: `G_V52_CLOUD_${RUN_ID}`,
                   promptText: candPrompt,
                   deltaScore: delta,
                   ci95Low: ciLow,
@@ -407,7 +471,7 @@ Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id",
   const submitRes = await signedPost('/api/tama/v50/submit-batch', {
     batchId: `gh_gepa_${RUN_ID}_${Date.now()}`,
     leaseId: auditLease.leaseId,
-    workerLane: 'GITHUB_V51_GEPA_REDTEAM',
+    workerLane: 'GITHUB_V52_GEPA_REDTEAM',
     workerId: `gh_gepa_${RUN_ID}`,
     stage: 'GEPA_REDTEAM_AUDIT',
     paidHostCalls: 0,
@@ -422,19 +486,22 @@ Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id",
 }
 
 /**
- * SHARDS 1..4 (JP | TW | TH | ID): Continuous Multi-Loop 70/30 Hard-Mined Parallel Rollouts + DPO + MemRL
+ * SHARDS 1..5 (JP | TW | TH | ID | CF_SERVE_ALIGN):
+ * Strict Anti-Inflation Rollouts + Blind Substance Judge Calibration + Active DPO Mining + MemRL
  */
-async function runMarketShard() {
+async function runMarketOrCfAlignShard() {
+  const isCfAlign = SHARD === 'CF_SERVE_ALIGN';
   const market = ['JP', 'TW', 'TH', 'ID'].includes(SHARD) ? SHARD : 'ALL';
+  const workerLane = isCfAlign ? 'GITHUB_V52_CF_SERVE_ALIGN' : `GITHUB_V52_SHARD_${market}`;
   const summary = [];
 
   for (let loop = 1; loop <= LOOPS; loop += 1) {
     const lease = await signedPost('/api/tama/v50/lease', {
-      workerLane: `GITHUB_V51_SHARD_${market}`,
-      workerId: `gh_${market}_${RUN_ID}_L${loop}`,
+      workerLane,
+      workerId: `gh_${SHARD}_${RUN_ID}_L${loop}`,
       split: 'train',
       market,
-      count: BATCH_SIZE,
+      count: isCfAlign ? Math.min(12, BATCH_SIZE) : BATCH_SIZE,
       hardMining: true,
     });
     if (!lease.ok || !(lease.tasks || []).length) break;
@@ -454,13 +521,16 @@ async function runMarketShard() {
     const sftSamples = [];
     const igCards = [];
     const weakTraces = [];
+    let judgeAudits = 0;
+    let judgeDowngrades = 0;
+    let dpoPairsMined = 0;
 
-    const receipts = (await runPool(lease.tasks, CONCURRENCY, async (task, idx) => {
+    const receipts = (await runPool(lease.tasks, isCfAlign ? 2 : CONCURRENCY, async (task, idx) => {
       const promptText = String(task.prompt || (Array.isArray(task.turns) ? task.turns.map((t) => `${t.speaker || 'U'}: ${t.text || ''}`).join('\n') : ''));
       if (task.expectSilent && !MENTION_RE.test(promptText)) {
         const g = gradeReply(task, '');
-        modelsUsed.v51_word_boundary_guard = (modelsUsed.v51_word_boundary_guard || 0) + 1;
-        return { taskId: task.taskId, market: task.market, expectSilent: true, modelServed: 'v51_word_boundary_guard', score: g.score, passed: g.passed, groupSpamFp: false, critVetoes: [], latencyMs: 0, valid: true };
+        modelsUsed.v52_word_boundary_guard = (modelsUsed.v52_word_boundary_guard || 0) + 1;
+        return { taskId: task.taskId, market: task.market, expectSilent: true, modelServed: 'v52_word_boundary_guard', score: g.score, passed: g.passed, groupSpamFp: false, critVetoes: [], latencyMs: 0, valid: true };
       }
 
       const sys = [
@@ -472,26 +542,42 @@ async function runMarketShard() {
         '[GOLD EXAMPLES]',
         goldBlock || '(concise money/time action steps)',
         '',
-        `[STRICT] Reply in ${task.replyLang || 'the user language'}. Never mix apps, cards, or hotlines from another country.`,
+        `[STRICT v52] Reply in ${task.replyLang || 'the user language'}. Cite exact local prices/fees/time, name specific local apps or official hotlines, avoid vague "check official website" filler, and never mix countries.`,
       ].join('\n');
 
-      const res = await callPool('student', [{ role: 'system', content: sys }, { role: 'user', content: promptText }], idx + loop, 340);
+      const res = isCfAlign
+        ? await callPool('cf_align', [{ role: 'system', content: sys }, { role: 'user', content: promptText }], idx, 340, 'cf_aux')
+        : await callPool('student', [{ role: 'system', content: sys }, { role: 'user', content: promptText }], idx + loop, 340);
       if (!res.ok) return null;
       modelsUsed[res.requestedModel] = (modelsUsed[res.requestedModel] || 0) + 1;
-      const g = gradeReply(task, res.content);
+      let g = gradeReply(task, res.content);
+      let judgeCritique = '';
 
-      // DPO Preference Pair Mining: when score < 82, generate a teacher-improved retry -> store (chosen, rejected)!
-      if (g.score < 82 && weakTraces.length < 4) {
-        weakTraces.push({ taskId: task.taskId, market: task.market, promptText: promptText.slice(0, 180), reply: res.content.slice(0, 200), score: g.score, vetoes: g.critVetoes });
-        const retry = await callPool('student', [
-          { role: 'system', content: `${sys}\n[RETRY FIX] Your previous draft missed exact money/time numbers, required keywords, or honest "未確認" disclosure. Fix all gaps concisely.` },
+      // Disjoint Blind LLM Substance Judge Audit (up to 3 top-scoring replies per loop to catch hidden fluff!)
+      if (g.score >= 85 && g.critVetoes.length === 0 && judgeAudits < 3) {
+        judgeAudits += 1;
+        const ja = await blindSubstanceAudit(task.market, promptText, res.content);
+        if (ja.ok && ja.substanceScore < 7) {
+          judgeDowngrades += 1;
+          judgeCritique = ja.critique || 'Lacks concrete local numbers or actionable steps';
+          g = { ...g, score: Math.min(g.score, 76), dpoCandidate: true };
+        }
+      }
+
+      // Active DPO Preference Pair Mining: score < 86 OR Blind Judge flagged weakness -> Teacher Retry!
+      if ((g.score < 86 || judgeCritique) && weakTraces.length < 6) {
+        weakTraces.push({ taskId: task.taskId, market: task.market, promptText: promptText.slice(0, 180), reply: res.content.slice(0, 200), score: g.score, vetoes: g.critVetoes, critique: judgeCritique });
+        const retryRole = isCfAlign ? 'student' : 'student';
+        const retry = await callPool(retryRole, [
+          { role: 'system', content: `${sys}\n[DPO UPGRADE FIX] Previous draft scored ${g.score}/100${judgeCritique ? ` (Judge: ${judgeCritique})` : ''}. Rewrite concisely with exact local numbers/fees, concrete time saved, named local apps/hotlines, and honest "未確認" if real-time.` },
           { role: 'user', content: promptText },
-        ], idx + loop + 1, 340);
+        ], idx + loop + 2, 340);
         if (retry.ok) {
           const g2 = gradeReply(task, retry.content);
-          if (g2.score >= 90 && g2.score >= g.score + 8 && g2.critVetoes.length === 0) {
+          if (g2.score >= 86 && g2.score >= g.score + 6 && g2.critVetoes.length === 0) {
+            dpoPairsMined += 1;
             sftSamples.push({
-              sampleId: `DPO_${task.taskId}`,
+              sampleId: `DPO_V52_${task.taskId}`,
               taskId: task.taskId,
               market: task.market,
               score: g2.score,
@@ -501,14 +587,14 @@ async function runMarketShard() {
             });
           }
         }
-      } else if (g.score >= 90 && g.critVetoes.length === 0 && sftSamples.length < 12) {
-        sftSamples.push({ sampleId: `SFT_V51_${task.taskId}`, taskId: task.taskId, market: task.market, score: g.score, promptText, chosenResponse: res.content });
-        if (g.money && g.time && igCards.length < 6) {
+      } else if (g.score >= 88 && g.critVetoes.length === 0 && sftSamples.length < 12) {
+        sftSamples.push({ sampleId: `SFT_V52_${task.taskId}`, taskId: task.taskId, market: task.market, score: g.score, promptText, chosenResponse: res.content });
+        if (g.money && g.time && igCards.length < 5) {
           const lines = res.content.split(/\r?\n/).filter(Boolean);
           igCards.push({
-            cardId: `IG-V51-${task.taskId}`,
+            cardId: `IG-V52-${task.taskId}`,
             market: task.market,
-            tier: g.score >= 96 ? 'TIER_S' : 'TIER_A',
+            tier: g.score >= 94 ? 'TIER_S' : 'TIER_A',
             igScore: Math.min(96, Math.round(g.score)),
             categoryKo: '생활·절약 꿀팁',
             coverHook: `[${task.market}] ${promptText.slice(0, 120)}`,
@@ -523,25 +609,25 @@ async function runMarketShard() {
       return { taskId: task.taskId, market: task.market, expectSilent: false, modelServed: res.requestedModel, score: g.score, passed: g.passed, groupSpamFp: g.groupSpamFp, critVetoes: g.critVetoes, latencyMs: res.latencyMs, valid: true };
     })).filter(Boolean);
 
-    // Extract Judge-verified MemRL lesson on loop 1 whenever any weak (<82) trace appeared
     const newMemories = [];
     if (loop === 1 && weakTraces.length > 0) {
+      const mktHint = market === 'ALL' ? (weakTraces[0].market || 'TH') : market;
       const refl = await callPool('reflector', [{
         role: 'user',
-        content: `Extract 1 ultra-concise factual money/time-saving rule (<=160 chars) for market ${market} from these assistant misses. Return JSON [{"market":"${market}","kind":"POS","lessonText":"..."}]. Never mix foreign apps/hotlines.\n${JSON.stringify(weakTraces.slice(0, 3))}`,
+        content: `Extract 1 ultra-concise factual money/time-saving rule (<=160 chars) with exact local app/number for market ${mktHint} from these assistant misses. Return JSON [{"market":"${mktHint}","kind":"POS","lessonText":"..."}]. Never mix foreign apps/hotlines.\n${JSON.stringify(weakTraces.slice(0, 3))}`,
       }], 0, 220);
       if (refl.ok) {
         const m = refl.content.match(/\[[\s\S]*\]/);
         if (m) {
           try {
             for (const c of JSON.parse(m[0]).slice(0, 2)) {
-              if (!c?.lessonText || checkBleed(c.market || market, c.lessonText, '').length > 0) continue;
+              if (!c?.lessonText || checkBleed(c.market || mktHint, c.lessonText, '').length > 0) continue;
               const j = await callPool('judge', [{
                 role: 'user',
-                content: `Fact-check this ${c.market || market} money/travel rule. Reply ONLY "PASS" or "FAIL".\nRule: ${c.lessonText}`,
+                content: `Fact-check this ${c.market || mktHint} money/travel rule. Reply ONLY "PASS" or "FAIL".\nRule: ${c.lessonText}`,
               }], 0, 20);
               if (j.ok && /^PASS\b/i.test(j.content.trim())) {
-                newMemories.push({ memoryId: `MEM_V51_${market}_${RUN_ID}_${newMemories.length + 1}`, market: String(c.market || market).toUpperCase(), kind: c.kind === 'NEG' ? 'NEG' : 'POS', lessonText: String(c.lessonText).slice(0, 220) });
+                newMemories.push({ memoryId: `MEM_V52_${SHARD}_${RUN_ID}_${newMemories.length + 1}`, market: String(c.market || mktHint).toUpperCase(), kind: c.kind === 'NEG' ? 'NEG' : 'POS', lessonText: String(c.lessonText).slice(0, 220) });
               }
             }
           } catch {}
@@ -549,12 +635,13 @@ async function runMarketShard() {
       }
     }
 
+    if (receipts.length === 0) continue;
     const submitRes = await signedPost('/api/tama/v50/submit-batch', {
-      batchId: `gh_${market}_${RUN_ID}_L${loop}_${Date.now()}`,
+      batchId: `gh_${SHARD}_${RUN_ID}_L${loop}_${Date.now()}`,
       leaseId: lease.leaseId,
-      workerLane: `GITHUB_V51_SHARD_${market}`,
-      workerId: `gh_${market}_${RUN_ID}_L${loop}`,
-      stage: `SHARD_${market}_LOOP${loop}`,
+      workerLane,
+      workerId: `gh_${SHARD}_${RUN_ID}_L${loop}`,
+      stage: `SHARD_${SHARD}_LOOP${loop}`,
       paidHostCalls: 0,
       modelsUsed,
       receipts,
@@ -562,18 +649,20 @@ async function runMarketShard() {
       sftSamples,
       igCards,
     });
-    summary.push({ loop, completed: receipts.length, avgScore: submitRes.avgScore, memAdded: submitRes.memoriesAdded, sftDpoAdded: submitRes.sftAdded, modelsUsed });
+    summary.push({ loop, completed: receipts.length, avgScore: submitRes.avgScore, judgeAudits, judgeDowngrades, dpoPairsMined, memAdded: submitRes.memoriesAdded, sftDpoAdded: submitRes.sftAdded, modelsUsed });
   }
 
-  console.log(JSON.stringify({ ok: true, shard: market, loopsDone: summary.length, totalCompleted: summary.reduce((a, b) => a + b.completed, 0), summary }, null, 2));
+  console.log(JSON.stringify({ ok: true, shard: SHARD, loopsDone: summary.length, totalCompleted: summary.reduce((a, b) => a + b.completed, 0), summary }, null, 2));
 }
 
 async function main() {
   if (!API_BASE || !HMAC_SECRET) throw new Error('MISSING_TAMA_V50_API_BASE_OR_HMAC_SECRET');
+  const stagger = SHARD_STAGGER_MS[SHARD] || 0;
+  if (stagger > 0) await new Promise((r) => setTimeout(r, stagger));
   if (SHARD === 'GEPA_REDTEAM') {
     await runGepaAndRedteamShard();
   } else {
-    await runMarketShard();
+    await runMarketOrCfAlignShard();
   }
 }
 
