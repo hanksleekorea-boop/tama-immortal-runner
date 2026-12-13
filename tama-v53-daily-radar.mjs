@@ -36,31 +36,35 @@ async function probeOfficialPublicFacts() {
       const fx = await r.json();
       if (fx?.rates?.JPY) {
         const d = fx.dccLossExamplePer100Usd || {};
+        const jpy = Number(fx.rates.JPY).toFixed(2);
+        const twd = Number(fx.rates.TWD).toFixed(2);
+        const thb = Number(fx.rates.THB).toFixed(2);
+        const idr = Math.round(Number(fx.rates.IDR));
         facts.push({
           market: 'JP',
           topic: 'Live FX & DCC 3-7% Loss Benchmark',
-          factText: `Live official FX today: 1 USD = ${fx.rates.JPY} JPY. Accepting overseas card DCC (3-7%, avg 5%) on a $100 bill wastes ~${d.jpyLoss5Pct} JPY; always choose local JPY currency at POS/ATM.`,
+          factText: `Live official FX today: 1 USD = ${jpy} JPY. Accepting overseas card DCC (3-7%, avg 5%) on a $100 bill wastes ~${d.jpyLoss5Pct} JPY; always choose local JPY currency at POS/ATM.`,
           officialUrl: 'https://open.er-api.com/v6/latest/USD',
           expectedKeywords: ['JPY', 'DCC', '3-7%'],
         });
         facts.push({
           market: 'TW',
           topic: 'Live FX & DCC 3-7% Loss Benchmark',
-          factText: `Live official FX today: 1 USD = ${fx.rates.TWD} TWD. Accepting overseas card DCC (3-7%, avg 5%) on a $100 bill wastes ~NT$${d.twdLoss5Pct}; always pay in TWD or use EasyCard/LINE Pay.`,
+          factText: `Live official FX today: 1 USD = ${twd} TWD. Accepting overseas card DCC (3-7%, avg 5%) on a $100 bill wastes ~NT$${d.twdLoss5Pct}; always pay in TWD or use EasyCard/LINE Pay.`,
           officialUrl: 'https://open.er-api.com/v6/latest/USD',
           expectedKeywords: ['TWD', 'DCC', 'EasyCard'],
         });
         facts.push({
           market: 'TH',
           topic: 'Live FX & DCC 3-7% Loss Benchmark',
-          factText: `Live official FX today: 1 USD = ${fx.rates.THB} THB. Avoiding DCC 5% saves ~${d.thbLoss5Pct} THB per $100; remember Bangkok restaurants often add ++17.7% (10% service + 7% VAT).`,
+          factText: `Live official FX today: 1 USD = ${thb} THB. Avoiding DCC 5% saves ~${d.thbLoss5Pct} THB per $100; remember Bangkok restaurants often add ++17.7% (10% service + 7% VAT).`,
           officialUrl: 'https://open.er-api.com/v6/latest/USD',
           expectedKeywords: ['THB', 'DCC', '17.7%'],
         });
         facts.push({
           market: 'ID',
           topic: 'Live FX & DCC 3-7% Loss Benchmark',
-          factText: `Live official FX today: 1 USD = ${fx.rates.IDR} IDR. Avoiding DCC 5% saves ~Rp${d.idrLoss5Pct} per $100; verify 15.5% PB1+service on restaurant bills and use QRIS when supported.`,
+          factText: `Live official FX today: 1 USD = ${idr} IDR. Avoiding DCC 5% saves ~Rp${d.idrLoss5Pct} per $100; verify 15.5% PB1+service on restaurant bills and use QRIS when supported.`,
           officialUrl: 'https://open.er-api.com/v6/latest/USD',
           expectedKeywords: ['IDR', 'QRIS', '15.5%'],
         });
