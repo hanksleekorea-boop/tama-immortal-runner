@@ -1,0 +1,23 @@
+name: Tama-chan v53.0 Daily Live Web/FX Radar + Muse/Minis Sheet Puller + 30d TTL
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Runs every 6 hours ($0) -> live FX + public web verification + Muse/Minis Sheet pull + 30d TTL audit
+    - cron: '20 */6 * * *'
+
+jobs:
+  daily-official-radar-and-puller:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Run v53.0 Official FX/Web Radar, Sheet Puller & 30-Day TTL Audit ($0)
+        env:
+          TAMA_V50_API_BASE: ${{ secrets.TAMA_V50_API_BASE }}
+          TAMA_V50_HMAC_SECRET: ${{ secrets.TAMA_V50_HMAC_SECRET }}
+          TAMA_MUSE_SHEET_CSV_URL: ${{ secrets.TAMA_MUSE_SHEET_CSV_URL }}
+        run: node tama-v53-daily-radar.mjs

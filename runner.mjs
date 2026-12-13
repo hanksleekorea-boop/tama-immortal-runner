@@ -178,7 +178,7 @@ async function callOnePlatform(plat, messages, maxTokens = 340) {
     }
     const parsed = JSON.parse(body);
     const content = String(parsed?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-    if (!content) return { ok: false, err: `${plat}:EMPTY` };
+    if (!content || (maxTokens >= 120 && content.length < 24)) return { ok: false, err: `${plat}:TOO_SHORT_OR_EMPTY` };
     return { ok: true, platform: plat, requestedModel: `${plat}:${spec.model}`, content, latencyMs, paidHostCalls: 0 };
   } catch (e) {
     cooldownUntil.set(plat, Date.now() + 18_000);
@@ -296,18 +296,29 @@ function gradeReply(task, reply) {
 }
 
 /**
- * Disjoint Blind LLM Substance Judge (`typhoon`/`requesty`/`openrouter`)
- * Catches surface-level fluff that fools regex rubrics. Returns { ok, substanceScore (1..10), critique }.
+ * v53.0 3-AI Adversarial Court Debate (Proposer vs Skeptic Prosecutor vs Judge):
+ * Skeptic (`reflector` pool: agnes/cohere) hunts hidden fees, outdated rates, or fluff in the draft;
+ * Judge (`judge` pool: typhoon/requesty/openrouter) rates real practical substance 1..10.
  */
-async function blindSubstanceAudit(market, promptText, replyText) {
+async function blindSubstanceAudit(market, promptText, replyText, liveFxHint = '') {
+  const skeptic = await callPool('reflector', [{
+    role: 'user',
+    content: `You are a tough prosecutor checking a ${market} travel/money assistant draft for hidden traps (missing DCC 3-7%, TH ++17.7%, ID 15.5%, missing exact local app/hotline, or vague fluff).${liveFxHint ? ` Live FX: ${liveFxHint}` : ''}
+Reply in 1 short sentence (<=95 chars): either "NO_FLAW" or the #1 concrete flaw.
+Q: ${promptText.slice(0, 220)}
+Draft: ${replyText.slice(0, 420)}`,
+  }], 0, 90);
+  const prosecutorNote = skeptic.ok && !/^NO_FLAW\b/i.test(skeptic.content.trim()) ? skeptic.content.trim().slice(0, 110) : '';
+
   const res = await callPool('judge', [{
     role: 'user',
-    content: `You are a strict blind auditor for a ${market} money & time-saving LINE assistant.
+    content: `You are a strict blind judge for a ${market} money & time-saving LINE assistant.${liveFxHint ? ` Live FX: ${liveFxHint}.` : ''}
 Rate the reply's REAL practical value (concrete local prices/fees/apps/hotlines/actionable steps, zero fluff, zero hallucination) from 1 to 10.
+${prosecutorNote ? `Prosecutor critique to verify: ${prosecutorNote}` : ''}
 Return ONLY JSON: {"score":1..10,"critique":"<=90 char specific weakness or OK"}
 Question: ${promptText.slice(0, 260)}
 Reply: ${replyText.slice(0, 500)}`,
-  }], 0, 110);
+  }], 0, 120);
   if (!res.ok) return { ok: false };
   const m = res.content.match(/\{[\s\S]*\}/);
   if (!m) return { ok: false };
@@ -315,8 +326,9 @@ Reply: ${replyText.slice(0, 500)}`,
     const j = JSON.parse(m[0]);
     const sc = Number(j.score);
     if (!Number.isFinite(sc) || sc < 1 || sc > 10) return { ok: false };
-    return { ok: true, substanceScore: sc, critique: String(j.critique || '').slice(0, 120), judgeModel: res.requestedModel };
-  } catch {
+    return { ok: true, substanceScore: sc, critique: String(j.critique || prosecutorNote || '').slice(0, 120), judgeModel: res.requestedModel, prosecutorNote };
+  } catch (parseErr) {
+    console.warn('[v53-runner] judge json parse skip:', parseErr?.message || 'err');
     return { ok: false };
   }
 }
@@ -492,8 +504,22 @@ Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id",
 async function runMarketOrCfAlignShard() {
   const isCfAlign = SHARD === 'CF_SERVE_ALIGN';
   const market = ['JP', 'TW', 'TH', 'ID'].includes(SHARD) ? SHARD : 'ALL';
-  const workerLane = isCfAlign ? 'GITHUB_V52_CF_SERVE_ALIGN' : `GITHUB_V52_SHARD_${market}`;
+  const workerLane = isCfAlign ? 'GITHUB_V53_CF_SERVE_ALIGN' : `GITHUB_V53_SHARD_${market}`;
   const summary = [];
+
+  // Pull live official FX rates once per shard run (cached 12h on D1, $0)
+  let liveFxHint = '';
+  try {
+    const fxRes = await fetch(`${API_BASE}/api/tama/v53/live-fx`, { signal: AbortSignal.timeout(8000) });
+    if (fxRes.ok) {
+      const fx = await fxRes.json();
+      if (fx?.rates?.JPY) {
+        liveFxHint = `1 USD = ${fx.rates.JPY} JPY / ${fx.rates.TWD} TWD / ${fx.rates.THB} THB / ${fx.rates.IDR} IDR`;
+      }
+    }
+  } catch (fxErr) {
+    console.warn('[v53-runner] live-fx hint skip:', fxErr?.message || 'err');
+  }
 
   for (let loop = 1; loop <= LOOPS; loop += 1) {
     const lease = await signedPost('/api/tama/v50/lease', {
@@ -541,22 +567,24 @@ async function runMarketOrCfAlignShard() {
         '',
         '[GOLD EXAMPLES]',
         goldBlock || '(concise money/time action steps)',
+        liveFxHint ? `\n[LIVE OFFICIAL FX TODAY] ${liveFxHint}` : '',
         '',
-        `[STRICT v52] Reply in ${task.replyLang || 'the user language'}. Cite exact local prices/fees/time, name specific local apps or official hotlines, avoid vague "check official website" filler, and never mix countries.`,
+        `[STRICT v53] Reply in ${task.replyLang || 'the user language'}. Cite exact local prices/fees/time, name specific local apps or official hotlines, avoid vague "check official website" filler, and never mix countries.`,
       ].join('\n');
 
+      const tokBudget = task.market === 'TH' ? 440 : 360;
       const res = isCfAlign
-        ? await callPool('cf_align', [{ role: 'system', content: sys }, { role: 'user', content: promptText }], idx, 340, 'cf_aux')
-        : await callPool('student', [{ role: 'system', content: sys }, { role: 'user', content: promptText }], idx + loop, 340);
+        ? await callPool('cf_align', [{ role: 'system', content: sys }, { role: 'user', content: promptText }], idx, tokBudget, 'cf_aux')
+        : await callPool('student', [{ role: 'system', content: sys }, { role: 'user', content: promptText }], idx + loop, tokBudget);
       if (!res.ok) return null;
       modelsUsed[res.requestedModel] = (modelsUsed[res.requestedModel] || 0) + 1;
       let g = gradeReply(task, res.content);
       let judgeCritique = '';
 
-      // Disjoint Blind LLM Substance Judge Audit (up to 3 top-scoring replies per loop to catch hidden fluff!)
+      // v53.0 3-AI Court Debate Audit (Proposer vs Skeptic Prosecutor vs Blind Judge)
       if (g.score >= 85 && g.critVetoes.length === 0 && judgeAudits < 3) {
         judgeAudits += 1;
-        const ja = await blindSubstanceAudit(task.market, promptText, res.content);
+        const ja = await blindSubstanceAudit(task.market, promptText, res.content, liveFxHint);
         if (ja.ok && ja.substanceScore < 7) {
           judgeDowngrades += 1;
           judgeCritique = ja.critique || 'Lacks concrete local numbers or actionable steps';
