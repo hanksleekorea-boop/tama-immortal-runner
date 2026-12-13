@@ -74,24 +74,36 @@ async function probeOfficialPublicFacts() {
     console.warn('[v53-radar] live-fx probe warn:', err?.message || 'err');
   }
 
-  // (B) Live 12-Site Official Public Transit / Consumer / Scam Radar across ALL 4 markets (JP 3 + TW 3 + TH 3 + ID 3)
+  // (B) Live 24-Site Official Public Transit / Consumer / Scam Radar across ALL 4 markets (JP 6 + TW 6 + TH 6 + ID 6)
   const publicChecks = [
-    // Japan (3)
+    // Japan (6)
     { market: 'JP', topic: 'JR East Official Pass & Suica Info', url: 'https://www.jreast.co.jp/multi/en/pass/index.html', pattern: /(?:JPY|yen|¥)\s*[\d,]{3,6}|[\d,]{3,6}\s*(?:yen|円)|Suica|Pass/i, fallbackHint: 'JR East regional pass & Suica official fare check (always pay in JPY, avoid DCC 3-7%)' },
     { market: 'JP', topic: 'Japan Consumer Affairs Agency Official Consumer Hotline 188', url: 'https://www.caa.go.jp/en/', pattern: /Consumer|188|Hotline|Safety|Food/i, fallbackHint: 'Japan Consumer Affairs Agency official guidance (Consumer Hotline 188 / Police Consult #9110)' },
     { market: 'JP', topic: 'JNTO Official Japan Travel Practical Info', url: 'https://www.japan.travel/en/plan/', pattern: /IC card|Suica|tax-free|rail|train|cash/i, fallbackHint: 'JNTO official travel guidance on tax-free rules, IC cards, and transport passes in Japan' },
-    // Taiwan (3)
+    { market: 'JP', topic: 'Tokyo Metro Official 24/48/72h Ticket Savings', url: 'https://www.tokyometro.jp/en/ticket/travel/index.html', pattern: /Tokyo|Ticket|24-hour|48-hour|72-hour|yen/i, fallbackHint: 'Tokyo Subway 24h (800 JPY) / 48h (1200 JPY) / 72h (1500 JPY) official tourist pass savings' },
+    { market: 'JP', topic: 'Narita Express (N-EX) & Airport Access Official Info', url: 'https://www.narita-airport.jp/en/access/', pattern: /Narita|Train|Bus|Tokyo|Keisei|Skyliner/i, fallbackHint: 'Narita Airport official rail/bus options (Keisei Skyliner vs JR N-EX vs 1300-1500 JPY TYO-NRT bus)' },
+    { market: 'JP', topic: 'Japan National Police Agency Cyber/Fraud Safety (#9110)', url: 'https://www.npa.go.jp/english/', pattern: /Police|Safety|Cyber|9110|Crime/i, fallbackHint: 'Japan NPA official fraud guidance (Call #9110 for police consultation, 188 consumer hotline)' },
+    // Taiwan (6)
     { market: 'TW', topic: 'Taiwan High Speed Rail Official Fare & Early Bird Check', url: 'https://en.thsrc.com.tw/', pattern: /(?:NT\$|TWD)\s*[\d,]{2,5}|Early Bird|discount|ticket|THSR/i, fallbackHint: 'THSR Early Bird 65%/80%/90% official online booking discount & ticket savings' },
     { market: 'TW', topic: 'Taipei Metro (MRT) Official Fare & EasyCard Info', url: 'https://english.metro.taipei/', pattern: /Taipei Metro|MRT|EasyCard|fare|pass/i, fallbackHint: 'Taipei Metro official fares & EasyCard/TPASS commuter savings in Taiwan' },
     { market: 'TW', topic: 'Taiwan 165 Official Anti-Fraud Portal', url: 'https://165.npa.gov.tw/', pattern: /165|詐騙|反詐|防詐|警政署/i, fallbackHint: 'Taiwan official 165 anti-fraud hotline against ATM/installment cancellation scams' },
-    // Thailand (3)
+    { market: 'TW', topic: 'Taoyuan Airport MRT Official Express Fare', url: 'https://www.tymetro.com.tw/tymetro-new/en/', pattern: /Taoyuan|Airport|Express|NT\$|Taipei/i, fallbackHint: 'Taoyuan Airport MRT official Express (~35 min, NT$160 to Taipei Main vs taxi NT$1200+)' },
+    { market: 'TW', topic: 'Taiwan Tourism Administration Official Travel Guide', url: 'https://eng.taiwan.net.tw/', pattern: /Taiwan|Travel|Taipei|Pass|Tax/i, fallbackHint: 'Taiwan Tourism official tax refund (5% VAT over NT$2,000) & rail/pass discounts' },
+    { market: 'TW', topic: 'Taiwan Ministry of Finance Uniform Invoice (Receipt Lottery)', url: 'https://www.etax.nat.gov.tw/', pattern: /Invoice|Tax|發票|統一|eTax/i, fallbackHint: 'Taiwan official Uniform Invoice (統一發票) consumer receipt protection & tax guide' },
+    // Thailand (6)
     { market: 'TH', topic: 'Bangkok Airport Rail Link Official Info', url: 'https://www.srtet.co.th/index.php/en/', pattern: /(?:15|35|45)\s*(?:baht|THB)|Suvarnabhumi|Phaya Thai|Airport Rail Link/i, fallbackHint: 'Bangkok Airport Rail Link (15-45 THB, ~26 min to Phaya Thai vs taxi traffic)' },
     { market: 'TH', topic: 'Bangkok BTS Skytrain Official Fare & Pass Check', url: 'https://www.bts.co.th/eng/', pattern: /BTS|SkyTrain|Rabbit|fare|station|Bangkok/i, fallbackHint: 'Bangkok BTS SkyTrain official routes, Rabbit Card & One-Day Pass money/time savings' },
     { market: 'TH', topic: 'Tourism Authority of Thailand Official Travel Advisory', url: 'https://www.tourismthailand.org/Home', pattern: /Thailand|Bangkok|Travel|Tourist|1155/i, fallbackHint: 'Official Thailand travel advisory (OCPB Consumer 1166, Cyber Scam 1441, Tourist Police 1155)' },
-    // Indonesia (3)
+    { market: 'TH', topic: 'Bangkok MRT (BEM) Blue/Purple Line EMV Tap-to-Pay', url: 'https://metro.bemplc.co.th/?lang=en', pattern: /MRT|BEM|Metro|Bangkok|Station|Card/i, fallbackHint: 'Bangkok MRT official EMV Visa/Mastercard contactless tap-to-pay saves ticket-queue time' },
+    { market: 'TH', topic: 'Thailand Revenue Dept VAT Refund for Tourists (7%)', url: 'https://vrtweb.rd.go.th/', pattern: /VAT|Refund|Tourist|Thailand|2,000|2000/i, fallbackHint: 'Thailand official VAT Refund for Tourists (minimum 2,000 THB/store/day, P.P.10 form)' },
+    { market: 'TH', topic: 'Bank of Thailand Official PromptPay & Payment Security', url: 'https://www.bot.or.th/en/home.html', pattern: /Bank of Thailand|Payment|PromptPay|Financial|BAHT/i, fallbackHint: 'Bank of Thailand official PromptPay & anti-scam 1441 financial safety rules' },
+    // Indonesia (6)
     { market: 'ID', topic: 'Bank Indonesia Official QRIS Payment Standard', url: 'https://www.bi.go.id/en/default.aspx', pattern: /Bank Indonesia|QRIS|Rupiah|payment|inflation/i, fallbackHint: 'Bank Indonesia official QRIS cashless payment & Rupiah guidance (avoid 3-7% DCC)' },
-    { market: 'ID', topic: 'OJK Official Financial Consumer Protection (157)', url: 'https://ojk.go.id/en/Default.aspx', pattern: /OJK|Financial|157|Consumer|Indonesia/i, fallbackHint: 'OJK 157 official Indonesia financial anti-scam verification (pinjol ilegal / phishing)' },
+    { market: 'ID', topic: 'OJK Official Financial Consumer Protection (157)', url: 'https://ojk.go.id/en/Default.aspx', pattern: /OJK|Financial|157|Consumer|Indonesia/i, fallbackHint: 'OJK 157 official Indonesia financial anti-scam verification (pinjol ilegal / WA bank tariff .apk phishing)' },
     { market: 'ID', topic: 'KAI Kereta Api Indonesia Official Rail Info', url: 'https://www.kai.id/', pattern: /KAI|Kereta|Tiket|Access|Indonesia/i, fallbackHint: 'KAI Access official Indonesia train booking (avoid unofficial ticket markup fees)' },
+    { market: 'ID', topic: 'MRT Jakarta Official Fare & Electronic Card Guide', url: 'https://jakartamrt.co.id/en', pattern: /MRT|Jakarta|Station|Ticket|Card/i, fallbackHint: 'MRT Jakarta official fares (Rp3,000-14,000) & QRIS/e-money card time-saving commuter tips' },
+    { market: 'ID', topic: 'KCIC Whoosh Jakarta-Bandung High-Speed Rail Official Info', url: 'https://kcic.co.id/en/', pattern: /Whoosh|KCIC|Jakarta|Bandung|Ticket/i, fallbackHint: 'Whoosh Jakarta-Bandung HSR official booking (~45 min vs 3h+ toll jam, check official fare tiers)' },
+    { market: 'ID', topic: 'Kominfo / CekRekening Indonesia Anti-Fraud Verification', url: 'https://www.komdigi.go.id/', pattern: /Komdigi|Digital|Indonesia|Keamanan|Informasi/i, fallbackHint: 'Indonesia official digital safety (verify suspect bank accounts on CekRekening.id & report to OJK 157 / Police 110)' },
   ];
   for (const chk of publicChecks) {
     try {
@@ -156,7 +168,7 @@ async function main() {
   const ttlAudit = await signedPost('/api/tama/v53/audit-ttl', { ttlDays: 30 });
   const bangkokMenus = await signedPost('/api/tama/v53/seed-bangkok-menus', { limit: 16 }).catch((err) => ({ ok: false, error: String(err?.message || err).slice(0, 120) }));
 
-  console.log(JSON.stringify({ ok: true, probedSites: 12, webFactsCount: webFacts.length, webIngest, sheetIngest, ttlAudit, bangkokMenus }, null, 2));
+  console.log(JSON.stringify({ ok: true, probedSites: publicChecks.length, webFactsCount: webFacts.length, webIngest, sheetIngest, ttlAudit, bangkokMenus }, null, 2));
 }
 
 main().catch((err) => {

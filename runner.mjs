@@ -559,17 +559,26 @@ async function runMarketOrCfAlignShard() {
         return { taskId: task.taskId, market: task.market, expectSilent: true, modelServed: 'v52_word_boundary_guard', score: g.score, passed: g.passed, groupSpamFp: false, critVetoes: [], latencyMs: 0, valid: true };
       }
 
+      const scopedMemLines = (lease.memories || [])
+        .filter((m) => String(m.market || '').toUpperCase() === String(task.market || '').toUpperCase())
+        .slice(0, 8)
+        .map((m) => `- [${m.market}] ${m.lesson_text}`)
+        .join('\n');
+      const marketLockLine = task.market === 'ID'
+        ? '[INDONESIA LOCK] Use ONLY IDR/Rp, QRIS, PB1+Service 15.5%, Traveloka/Tiket.com/Alfamart/Indomaret, OJK 157 / CekRekening.id / Police 110. NEVER mention Thailand numbers (1166/1441/THB).'
+        : `[STRICT MARKET LOCK] Answer strictly for ${task.market} using ONLY ${task.market} currency, apps, and hotlines.`;
+
       const sys = [
         lease.promptText,
         '',
-        '[VERIFIED MEMORIES]',
-        memBlock || '- Always lead with exact local money & time savings.',
+        `[VERIFIED ${task.market} MEMORIES]`,
+        scopedMemLines || '- Always lead with exact local money & time savings.',
         '',
         '[GOLD EXAMPLES]',
         goldBlock || '(concise money/time action steps)',
         liveFxHint ? `\n[LIVE OFFICIAL FX TODAY] ${liveFxHint}` : '',
         '',
-        `[STRICT v53] Reply in ${task.replyLang || 'the user language'}. Cite exact local prices/fees/time, name specific local apps or official hotlines, avoid vague "check official website" filler, and never mix countries.`,
+        `[STRICT v55] Reply in ${task.replyLang || 'the user language'}. Cite exact local prices/fees/time, name specific local apps or official hotlines, avoid vague "check official website" filler, and never mix countries. ${marketLockLine}`,
       ].join('\n');
 
       const tokBudget = task.market === 'TH' ? 440 : 360;
