@@ -1,0 +1,25 @@
+name: Tama-chan v59.0 Twice-Daily First-Principles Audit & Upgrade ($0)
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Twice daily at 09:00 and 21:00 Asia/Bangkok (11:00 and 23:00 KST) = 02:00 and 14:00 UTC
+    - cron: '0 2,14 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  twice-daily-first-principles-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Run v59.0 Twice-Daily First-Principles Audit, Quarantine, Rebalance & Menu Rotation ($0)
+        env:
+          TAMA_V50_API_BASE: ${{ secrets.TAMA_V50_API_BASE }}
+          TAMA_V50_HMAC_SECRET: ${{ secrets.TAMA_V50_HMAC_SECRET }}
+        run: node tama-v59-twice-daily-audit-cloud.mjs
