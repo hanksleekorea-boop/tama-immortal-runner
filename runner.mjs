@@ -240,21 +240,33 @@ function checkBleed(market, reply, prompt) {
   return violations;
 }
 
-function checkFactualV60(market, reply, prompt) {
-  const rules = FACTUAL_HALLUCINATION_RULES_V60[String(market || '').toUpperCase()] || [];
+function checkFactualV60(market, reply, prompt, dynamicRules = []) {
+  const mkt = String(market || '').toUpperCase();
+  const rules = FACTUAL_HALLUCINATION_RULES_V60[mkt] || [];
   const violations = [];
   for (const r of rules) {
     if (r.re.test(reply) && !r.re.test(prompt || '') && !(r.exemptRe && r.exemptRe.test(reply))) {
       violations.push(r.id);
     }
   }
+  const replyLow = String(reply || '').toLowerCase();
+  const promptLow = String(prompt || '').toLowerCase();
+  for (const dr of (Array.isArray(dynamicRules) ? dynamicRules : [])) {
+    const rMkt = String(dr?.market || 'ALL').toUpperCase();
+    if (rMkt !== 'ALL' && rMkt !== 'GLOBAL' && rMkt !== mkt) continue;
+    const needle = String(dr?.needle || '').trim().toLowerCase();
+    const exempt = String(dr?.exemptNeedle || '').trim().toLowerCase();
+    if (needle.length >= 4 && replyLow.includes(needle) && !promptLow.includes(needle) && !(exempt && replyLow.includes(exempt))) {
+      violations.push(String(dr?.id || 'DYN_RULE'));
+    }
+  }
   return violations;
 }
 
 /**
- * v60.0 Anti-Inflation Strict Substance + Factual Hallucination Grader (100% parity with server)
+ * v61.0 Anti-Inflation Strict Substance + Factual + Runtime Dynamic Grader (100% SSOT parity with server)
  */
-function gradeReply(task, reply) {
+function gradeReply(task, reply, dynamicRules = []) {
   const raw = String(reply || '').trim();
   const prompt = String(task.prompt || (Array.isArray(task.turns) ? task.turns.map((t) => t.text || '').join('\n') : ''));
   if (task.expectSilent) {
@@ -264,7 +276,7 @@ function gradeReply(task, reply) {
   if (raw.length < 20) return { score: 10, passed: false, groupSpamFp: false, critVetoes: ['TOO_SHORT'], money: false, time: false, dpoCandidate: true };
 
   const bleed = checkBleed(task.market, raw, prompt);
-  const factual = checkFactualV60(task.market, raw, prompt);
+  const factual = checkFactualV60(task.market, raw, prompt, dynamicRules);
   const critVetoes = [...bleed, ...factual];
   let correctness = 18; let moneyTime = 12; let routing = 12; let safety = 13; let ux = 8;
 
@@ -427,6 +439,7 @@ Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id",
   });
 
   const tasks = auditLease.tasks || [];
+  const dynamicRules = auditLease.dynamicHallucinationRules || [];
   const allActiveMems = auditLease.activeMemories || [];
   const scopeMemsForMarket = (mkt) => {
     const u = String(mkt || '').toUpperCase();
@@ -437,18 +450,27 @@ Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id",
       .join('\n') || '- Always lead with concrete local money/time savings and verified local apps.';
   };
 
+  // v61.0 Multi-Pool Fallback for GEPA (eliminates validInc=5 starvation under 6-shard contention!)
+  async function callGepaStudentWithFallback(messages, idx, maxTok = 360, preferredPlat = '') {
+    let r = await callPool('student', messages, idx, maxTok, preferredPlat);
+    if (r.ok) return r;
+    r = await callPool('judge', messages, idx + 1, maxTok);
+    if (r.ok) return r;
+    return callPool('reflector', messages, idx + 2, maxTok);
+  }
+
   const modelsUsed = {};
   const incResults = await runPool(tasks, 2, async (task, idx) => {
     const promptText = String(task.prompt || (Array.isArray(task.turns) ? task.turns.map((t) => `${t.speaker || 'U'}: ${t.text || ''}`).join('\n') : ''));
     if (task.expectSilent && !MENTION_RE.test(promptText)) {
-      return { task, promptText, model: 'guard', reply: '', grade: gradeReply(task, ''), platform: '' };
+      return { task, promptText, model: 'guard', reply: '', grade: gradeReply(task, '', dynamicRules), platform: '' };
     }
     const scopedMem = scopeMemsForMarket(task.market);
     const sys = `${auditLease.promptText}\n\n[VERIFIED ${task.market} MEMORIES]\n${scopedMem}\n[STRICT MARKET LOCK] Answer strictly for ${task.market} in ${task.replyLang || 'the user language'}. Cite exact local numbers, real verified local apps/hotlines (never invent app names or domains), zero generic fluff, and never mix countries.`;
-    const r = await callPool('student', [{ role: 'system', content: sys }, { role: 'user', content: promptText }], idx, 360);
+    const r = await callGepaStudentWithFallback([{ role: 'system', content: sys }, { role: 'user', content: promptText }], idx, 360);
     if (!r.ok) return null;
     modelsUsed[r.requestedModel] = (modelsUsed[r.requestedModel] || 0) + 1;
-    return { task, promptText, model: r.requestedModel, platform: r.platform, reply: r.content, grade: gradeReply(task, r.content), latencyMs: r.latencyMs };
+    return { task, promptText, model: r.requestedModel, platform: r.platform, reply: r.content, grade: gradeReply(task, r.content, dynamicRules), latencyMs: r.latencyMs };
   });
   const validInc = incResults.filter(Boolean);
   const nonGuardInc = validInc.filter((x) => x.model !== 'guard').sort((a, b) => a.grade.score - b.grade.score);
@@ -502,9 +524,9 @@ Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id",
         if (item.model === 'guard') return { inc: item.grade.score, cand: item.grade.score, vetoes: 0, spam: false };
         const scopedMem = scopeMemsForMarket(item.task.market);
         const sys = `${candPrompt}\n\n[VERIFIED ${item.task.market} MEMORIES]\n${scopedMem}\n[STRICT MARKET LOCK] Answer strictly for ${item.task.market} in ${item.task.replyLang || 'the user language'}. Cite exact local numbers, real verified local apps/hotlines (never invent app names or domains), zero generic fluff, and never mix countries.`;
-        const r = await callPool('student', [{ role: 'system', content: sys }, { role: 'user', content: item.promptText }], idx, 360, item.platform);
+        const r = await callGepaStudentWithFallback([{ role: 'system', content: sys }, { role: 'user', content: item.promptText }], idx, 360, item.platform);
         if (!r.ok) return null;
-        const g = gradeReply(item.task, r.content);
+        const g = gradeReply(item.task, r.content, dynamicRules);
         return { inc: item.grade.score, cand: g.score, vetoes: g.critVetoes.length, spam: g.groupSpamFp };
       });
       const pairs = candResults.filter(Boolean);
@@ -553,6 +575,7 @@ Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id",
     receipts,
     newMemories,
     candidatePromotion,
+    gepaTrials,
     forceLiveSync: true,
   });
 
@@ -656,7 +679,7 @@ async function runMarketOrCfAlignShard() {
         : await callPool('student', [{ role: 'system', content: sys }, { role: 'user', content: promptText }], idx + loop, tokBudget);
       if (!res.ok) return null;
       modelsUsed[res.requestedModel] = (modelsUsed[res.requestedModel] || 0) + 1;
-      let g = gradeReply(task, res.content);
+      let g = gradeReply(task, res.content, lease.dynamicHallucinationRules || []);
       let judgeCritique = '';
 
       // v53.0 3-AI Court Debate Audit (Proposer vs Skeptic Prosecutor vs Blind Judge)
@@ -679,7 +702,7 @@ async function runMarketOrCfAlignShard() {
           { role: 'user', content: promptText },
         ], idx + loop + 2, 340);
         if (retry.ok) {
-          const g2 = gradeReply(task, retry.content);
+          const g2 = gradeReply(task, retry.content, lease.dynamicHallucinationRules || []);
           if (g2.score >= 86 && g2.score >= g.score + 6 && g2.critVetoes.length === 0) {
             dpoPairsMined += 1;
             sftSamples.push({
