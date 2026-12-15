@@ -1,4 +1,4 @@
-name: Tama-chan v59.0 Twice-Daily First-Principles Audit & Upgrade ($0)
+name: Tama-chan v61.0 Twice-Daily First-Principles Audit + Meta-Critic + Quiet GEPA ($0)
 
 on:
   workflow_dispatch:
@@ -10,16 +10,26 @@ permissions:
   contents: read
 
 jobs:
-  twice-daily-first-principles-audit:
+  twice-daily-self-evolution:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
-      - name: Run v59.0 Twice-Daily First-Principles Audit, Quarantine, Rebalance & Menu Rotation ($0)
+      - name: Step 1 - v61.0 First-Principles Audit + Autonomous Cloud Meta-Critic + TTL + BKK Menus ($0)
         env:
           TAMA_V50_API_BASE: ${{ secrets.TAMA_V50_API_BASE }}
           TAMA_V50_HMAC_SECRET: ${{ secrets.TAMA_V50_HMAC_SECRET }}
+          TAMA_FREE_LLM_KEYS_JSON: ${{ secrets.TAMA_FREE_LLM_KEYS_JSON }}
         run: node tama-v59-twice-daily-audit-cloud.mjs
+      - name: Step 2 - v61.0 Quiet-Lane Standalone GEPA 2-Candidate Tournament (Zero 6-Shard Contention, $0)
+        env:
+          TAMA_V50_API_BASE: ${{ secrets.TAMA_V50_API_BASE }}
+          TAMA_V50_HMAC_SECRET: ${{ secrets.TAMA_V50_HMAC_SECRET }}
+          TAMA_FREE_LLM_KEYS_JSON: ${{ secrets.TAMA_FREE_LLM_KEYS_JSON }}
+          TAMA_SHARD: GEPA_REDTEAM
+          TAMA_BATCH_SIZE: '16'
+          TAMA_LOOPS: '1'
+        run: node runner.mjs
