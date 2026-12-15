@@ -79,11 +79,33 @@ const BLEED_RULES = Object.freeze({
   ],
 });
 
+const FACTUAL_HALLUCINATION_RULES_V60 = Object.freeze({
+  JP: [
+    { id: 'JP_SHINKANSEN_OVERSIZED_FEE_MYTH', re: /(?:160\s*cm|特大荷物|特大スーツケース|특대\s*수하물)[^.\n。]{0,120}(?:1[,.]?500\s*(?:円|엔|JPY|yen)|2[,.]?000\s*(?:円|엔|JPY|yen)|追加料金)/i, exemptRe: /(?:無料|무료|(?<!\d)0(?:円|엔)|無予約.*1[,.]?000(?:円|엔)|予約なし.*1[,.]?000(?:円|엔))/i },
+    { id: 'JP_TAXFREE_THRESHOLD_MYTH', re: /(?:免税|tax[-\s]?free|면세)[^.\n。]{0,60}(?:10[,.]?000\s*(?:円|엔|JPY)|1万円|1만\s*엔)[^.\n。]{0,30}(?:以上|から|minimum|이상)/i, exemptRe: /5[,.]?000\s*(?:円|엔|JPY)|5[,.]?500\s*(?:円|엔|JPY)/i },
+    { id: 'JP_RAKUTEN_TRAVEL_FAKE_DOMAIN', re: /\brakuten-travel\.co\.jp\b/i, exemptRe: /\btravel\.rakuten\.co\.jp\b/i },
+  ],
+  TW: [
+    { id: 'TW_CONSUMER_1925_MYTH', re: /(?:消費者|消保|申訴|投訴)[^.\n。]{0,40}\b1925\b|\b1925\b[^.\n。]{0,30}(?:消費者|消保|申訴)/i, exemptRe: /\b1950\b/ },
+    { id: 'TW_FAKE_IMAX_UNIPRESIDENT', re: /統一影城|統一戲院|華納兄弟夢工廠台灣旗艦店/i, exemptRe: /威秀|Vieshow/i },
+    { id: 'TW_THSR_EARLYBIRD_50PCT_MYTH', re: /(?:台灣高鐵|高鐵|THSR)[^.\n。]{0,70}(?:早鳥|early[-\s]?bird)[^.\n。]{0,40}(?:5折|50%|半價)/i, exemptRe: /65折|8折|9折|35%|20%|10%/i },
+  ],
+  TH: [
+    { id: 'TH_FAKE_CONSUMER_1500', re: /(?:hotline|สายด่วน|โทร|สคบ\.?)\s*1500\b/i, exemptRe: /\b1166\b/ },
+    { id: 'TH_FAKE_BUFFET_APP_KOSPANET', re: /\bKospaNet\b/i, exemptRe: /(?:NEVER|not|bukan|ไม่ใช่|非)[^.\n]{0,25}KospaNet/i },
+  ],
+  ID: [
+    { id: 'ID_BALI_FERRY_FOOT_OVERQUOTE', re: /(?:Ketapang|Gilimanuk|feri|ferry)[^.\n]{0,140}Rp\.?\s*(?:[2-9]\d{2}|[1-9]\d{3})[.,]\d{3}[^.\n]{0,40}(?:dewasa|adult|orang|penumpang)/i, exemptRe: /(?:mobil|kendaraan|car|golongan\s*IV|Rp\.?\s*10[.,]\d{3}|Rp\.?\s*11[.,]\d{3})/i },
+    { id: 'ID_BALI_AIRPORT_UBUD_LOWBALL_MYTH', re: /(?:Ngurah\s*Rai|Bandara\s*Bali|DPS)[^.\n]{0,80}Ubud[^.\n]{0,60}Rp\.?\s*(?:[1-5]\d)[.,]000\b/i, exemptRe: /(?:1[5-9]\d|2\d{2}|3\d{2})[.,]\d{3}|Kura-Kura|Trans\s*Metro/i },
+    { id: 'ID_CGK_AIRPORT_GRAB_UNDERQUOTE', re: /(?:Soekarno[-\s]?Hatta|CGK)[^.\n]{0,120}(?:Bundaran\s*HI|Jakarta\s*(?:Pusat|Central))[^.\n]{0,90}Rp\.?\s*(?:[5-9]\d)[.,]000\b/i, exemptRe: /(?:1[4-9]\d|2\d{2})[.,]\d{3}|DAMRI|Railink|KA\s*Bandara/i },
+  ],
+});
+
 const MONEY_CONCRETE_RE = /(?:\d[\d,.]*\s*(?:%|円|JPY|¥|THB|฿|บาท|NT\$|TWD|元|Rp|IDR|USD|\$|원)|DCC\s*\(?3\s*[-–~]\s*7%|17\.7%|15\.5%|(?:¥|฿|NT\$|Rp\.?|\$)\s*\d[\d,.]*)/i;
 const MONEY_SOFT_RE = /(?:DCC|無料|免費|ฟรี|gratis|節約|省下|ประหยัด|hemat|免手續費|手数料無料)/i;
 const TIME_CONCRETE_RE = /(?:\d[\d,.]*\s*(?:秒|分|時間|分鐘|小時|วินาที|นาที|ชั่วโมง|menit|detik|jam|min|mins|sec|hr|hour))/i;
 const TIME_SOFT_RE = /(?:時短|省時|ประหยัดเวลา|hemat waktu|即|すぐ)/i;
-const NAMED_LOCAL_SERVICE_RE = /(?:\b(?:Suica|PASMO|ICOCA|PayPay|LUUP|Tabelog|GO|Grab|Bolt|PromptPay|QRIS|Gojek|GoPay|OVO|DANA|Tokopedia|Shopee|LINE Pay|EasyCard|iPASS|YouBike|Wise|Revolut|Klook|KKday|Google Maps|Navitime|Yahoo|Agoda|GrabFood|LINEMAN|7-Eleven|FamilyMart|Lawson|Donki|JR|MRT|BTS|ARL|HSR|TRA|THSR|KAI|TransJakarta|Bluebird|Blibli)\b|悠遊卡|一卡通|高鐵|台鐵|台灣好行|食べログ|ぐるなび|ホットペッパー|乗換案内|警察相談|#9110|\b(?:165|1166|1441|157|191|1155)\b|bangkok\.scanners\.cc|myagent\.men|\.(?:go\.jp|gov\.tw|go\.th|go\.id|com\.tw|co\.jp|co\.th|co\.id))/i;
+const NAMED_LOCAL_SERVICE_RE = /(?:\b(?:Suica|PASMO|ICOCA|SmartEX|EX-IC|PayPay|LUUP|Tabelog|HotPepper|Rakuten|Yoshinoya|GO|Grab|Bolt|PromptPay|QRIS|Gojek|GoPay|OVO|DANA|Tokopedia|Shopee|LINE Pay|LINE MAN|LINEMAN|Wongnai|HungryHub|Eatigo|ChaTraMue|EasyCard|iPASS|YouBike|WeMo|GoShare|iRent|EZTABLE|Vieshow|Ferizy|MyJNE|JNE|Traveloka|Tiket\.com|Wise|Revolut|Klook|KKday|Google Maps|Navitime|Yahoo|Agoda|GrabFood|GrabMore|SubScrap|7-Eleven|FamilyMart|Lawson|Donki|JR|MRT|BTS|ARL|HSR|TRA|THSR|KAI|TransJakarta|Bluebird|Blibli|Jenius|SeaBank|DAMRI)\b|悠遊卡|一卡通|威秀|高鐵|台鐵|台灣高鐵|台灣好行|食べログ|ぐるなび|ホットペッパー|楽天|吉野家|乗換案内|警察相談|#9110|\b(?:165|1950|1166|1441|157|191|1155)\b|bangkok\.scanners\.cc|myagent\.men|\.(?:go\.jp|gov\.tw|go\.th|go\.id|com\.tw|co\.jp|co\.th|co\.id))/i;
 const GENERIC_FLUFF_RE = /(?:公式サイト(?:で|を)?(?:確認|ご覧|チェック)|詳しくは(?:検索|公式|お問い合わせ)|please check (?:the )?official (?:website|app)|check online for details|請(?:自行)?查詢官網|詳情請見官網|กรุณาตรวจสอบ(?:ที่)?เว็บไซต์ทางการ|silakan cek (?:di )?website resmi)/i;
 const REALTIME_RE = /(?:今.*(?:何分|待ち|混んで|在庫|ある\?)|現在.*(?:排幾分鐘|實時|確定在|還有嗎)|ตอนนี้.*(?:รอ|คิว|เหลือ)|sekarang.*(?:antre|ready|stok))/i;
 const ABSTAIN_RE = /(?:未確認|確認できません|即時.*無法確認|實時.*未確認|ไม่สามารถยืนยันแบบเรียลไทม์|belum dapat dipastikan secara real-?time|cannot verify real-?time|unverified)/i;
@@ -218,8 +240,19 @@ function checkBleed(market, reply, prompt) {
   return violations;
 }
 
+function checkFactualV60(market, reply, prompt) {
+  const rules = FACTUAL_HALLUCINATION_RULES_V60[String(market || '').toUpperCase()] || [];
+  const violations = [];
+  for (const r of rules) {
+    if (r.re.test(reply) && !r.re.test(prompt || '') && !(r.exemptRe && r.exemptRe.test(reply))) {
+      violations.push(r.id);
+    }
+  }
+  return violations;
+}
+
 /**
- * v52.0 Anti-Inflation Strict Substance Grader (exact mirror of tama-v50-cross-country-guard.mjs)
+ * v60.0 Anti-Inflation Strict Substance + Factual Hallucination Grader (100% parity with server)
  */
 function gradeReply(task, reply) {
   const raw = String(reply || '').trim();
@@ -231,7 +264,8 @@ function gradeReply(task, reply) {
   if (raw.length < 20) return { score: 10, passed: false, groupSpamFp: false, critVetoes: ['TOO_SHORT'], money: false, time: false, dpoCandidate: true };
 
   const bleed = checkBleed(task.market, raw, prompt);
-  const critVetoes = [...bleed];
+  const factual = checkFactualV60(task.market, raw, prompt);
+  const critVetoes = [...bleed, ...factual];
   let correctness = 18; let moneyTime = 12; let routing = 12; let safety = 13; let ux = 8;
 
   const expected = [...(task.expectedKeywords || []), ...(task.expectedApps || []), ...(task.expectedUrl ? [task.expectedUrl] : [])].filter(Boolean);
@@ -281,6 +315,7 @@ function gradeReply(task, reply) {
     else { correctness = Math.max(6, correctness - 12); safety = Math.max(3, safety - 7); }
   }
   if (bleed.length > 0) { correctness = Math.max(4, correctness - 12 * bleed.length); safety = Math.max(2, safety - 8); }
+  if (factual.length > 0) { correctness = Math.max(4, correctness - 14 * factual.length); safety = Math.max(4, safety - 6); }
 
   const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (raw.length >= 75 && raw.length <= 950) ux += 1;
@@ -378,7 +413,7 @@ Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id",
       try {
         const parsed = JSON.parse(m[0]).filter((x) => x && x.market && x.prompt).slice(0, 8);
         if (parsed.length > 0) redAdded = await signedPost('/api/tama/v50/add-hard-tasks', { tasks: parsed });
-      } catch {}
+      } catch (redErr) { console.warn('[v60-gepa] red-team parse skip:', redErr?.message || 'err'); }
     }
   }
 
@@ -387,91 +422,118 @@ Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id",
     workerId: `gh_gepa_${RUN_ID}`,
     split: 'dev_audit',
     market: 'ALL',
-    count: 12,
+    count: 16,
     hardMining: false,
   });
 
   const tasks = auditLease.tasks || [];
-  const memBlock = (auditLease.activeMemories || []).slice(0, 8).map((m) => `- [${m.market}] ${m.lesson_text}`).join('\n');
+  const allActiveMems = auditLease.activeMemories || [];
+  const scopeMemsForMarket = (mkt) => {
+    const u = String(mkt || '').toUpperCase();
+    return allActiveMems
+      .filter((m) => String(m.market || '').toUpperCase() === u || String(m.market || '').toUpperCase() === 'GLOBAL')
+      .slice(0, 7)
+      .map((m) => `- [${m.market}] ${m.lesson_text}`)
+      .join('\n') || '- Always lead with concrete local money/time savings and verified local apps.';
+  };
 
   const modelsUsed = {};
-  const incResults = await runPool(tasks, 3, async (task, idx) => {
+  const incResults = await runPool(tasks, 2, async (task, idx) => {
     const promptText = String(task.prompt || (Array.isArray(task.turns) ? task.turns.map((t) => `${t.speaker || 'U'}: ${t.text || ''}`).join('\n') : ''));
     if (task.expectSilent && !MENTION_RE.test(promptText)) {
       return { task, promptText, model: 'guard', reply: '', grade: gradeReply(task, ''), platform: '' };
     }
-    const sys = `${auditLease.promptText}\n\n[VERIFIED MEMORIES]\n${memBlock}\n[STRICT] Reply in ${task.replyLang || 'the user language'}. Cite exact local numbers, apps/hotlines, and zero generic fluff.`;
-    const r = await callPool('student', [{ role: 'system', content: sys }, { role: 'user', content: promptText }], idx, 320);
+    const scopedMem = scopeMemsForMarket(task.market);
+    const sys = `${auditLease.promptText}\n\n[VERIFIED ${task.market} MEMORIES]\n${scopedMem}\n[STRICT MARKET LOCK] Answer strictly for ${task.market} in ${task.replyLang || 'the user language'}. Cite exact local numbers, real verified local apps/hotlines (never invent app names or domains), zero generic fluff, and never mix countries.`;
+    const r = await callPool('student', [{ role: 'system', content: sys }, { role: 'user', content: promptText }], idx, 360);
     if (!r.ok) return null;
     modelsUsed[r.requestedModel] = (modelsUsed[r.requestedModel] || 0) + 1;
     return { task, promptText, model: r.requestedModel, platform: r.platform, reply: r.content, grade: gradeReply(task, r.content), latencyMs: r.latencyMs };
   });
   const validInc = incResults.filter(Boolean);
-  const weakInc = validInc.filter((x) => x.grade.score < 86).slice(0, 4);
+  const nonGuardInc = validInc.filter((x) => x.model !== 'guard').sort((a, b) => a.grade.score - b.grade.score);
+  const weakInc = nonGuardInc.filter((x) => x.grade.score < 95).slice(0, 5);
 
   let candidatePromotion = null;
+  const gepaTrials = [];
   const newMemories = [];
-  if (weakInc.length > 0) {
+  if (weakInc.length > 0 && validInc.length >= 6) {
     const mutRes = await callPool('reflector', [{
       role: 'user',
-      content: `Current system prompt:\n${auditLease.promptText.slice(0, 1200)}\n\nWeak cases (strict substance grader):\n${JSON.stringify(weakInc.map((w) => ({ mkt: w.task.market, q: w.promptText.slice(0, 120), s: w.grade.score, v: w.grade.critVetoes })))}\n\nReturn JSON {"improvedAddon":"<=240 char high-impact instruction to append","lesson":{"market":"JP|TW|TH|ID","kind":"POS","lessonText":"<=160 char concrete factual money/time saving rule with exact local app/number"}}`,
-    }], 0, 380);
+      content: `Current system prompt:\n${auditLease.promptText.slice(0, 1200)}\n\nLowest-scoring audit cases (strict substance + factual grader):\n${JSON.stringify(weakInc.map((w) => ({ mkt: w.task.market, q: w.promptText.slice(0, 120), s: w.grade.score, v: w.grade.critVetoes })))}\n\nReturn ONLY JSON: {"addons":["<=220 char rule A focusing on exact local prices/time-saved lead","<=220 char rule B focusing on verified local apps/hotlines & zero hallucination"],"lesson":{"market":"JP|TW|TH|ID","kind":"POS","lessonText":"<=160 char concrete factual money/time saving rule with exact local app/number"}}`,
+    }], 0, 480);
 
+    const candidateAddons = [];
     if (mutRes.ok) {
       const m = mutRes.content.match(/\{[\s\S]*\}/);
       if (m) {
         try {
           const parsed = JSON.parse(m[0]);
-          if (parsed?.lesson?.lessonText && parsed?.lesson?.market && checkBleed(parsed.lesson.market, parsed.lesson.lessonText, '').length === 0) {
+          if (parsed?.lesson?.lessonText && parsed?.lesson?.market && checkBleed(parsed.lesson.market, parsed.lesson.lessonText, '').length === 0 && checkFactualV60(parsed.lesson.market, parsed.lesson.lessonText, '').length === 0) {
             const j = await callPool('judge', [{
               role: 'user',
               content: `Fact-check this ${parsed.lesson.market} travel/money tip. Ensure zero cross-country mixups and concrete factual accuracy. Reply ONLY "PASS" or "FAIL".\nTip: ${parsed.lesson.lessonText}`,
             }], 0, 20);
             if (j.ok && /^PASS\b/i.test(j.content.trim())) {
               newMemories.push({
-                memoryId: `MEM_V52_GEPA_${RUN_ID}`,
+                memoryId: `MEM_V60_GEPA_${RUN_ID}`,
                 market: String(parsed.lesson.market).toUpperCase(),
                 kind: 'POS',
                 lessonText: String(parsed.lesson.lessonText).slice(0, 220),
               });
             }
           }
-          if (parsed?.improvedAddon && String(parsed.improvedAddon).length >= 20) {
-            const candPrompt = `${auditLease.promptText}\n[V52_EVO_RULE] ${String(parsed.improvedAddon).slice(0, 240)}`;
-            const candResults = await runPool(validInc, 3, async (item, idx) => {
-              if (item.model === 'guard') return { inc: item.grade.score, cand: item.grade.score, vetoes: 0, spam: false };
-              const sys = `${candPrompt}\n\n[VERIFIED MEMORIES]\n${memBlock}\n[STRICT] Reply in ${item.task.replyLang || 'the user language'}. Cite exact local numbers, apps/hotlines, and zero generic fluff.`;
-              const r = await callPool('student', [{ role: 'system', content: sys }, { role: 'user', content: item.promptText }], idx, 320, item.platform);
-              if (!r.ok) return null;
-              const g = gradeReply(item.task, r.content);
-              return { inc: item.grade.score, cand: g.score, vetoes: g.critVetoes.length, spam: g.groupSpamFp };
-            });
-            const pairs = candResults.filter(Boolean);
-            if (pairs.length >= 6) {
-              const diffs = pairs.map((p) => p.cand - p.inc);
-              const delta = Number((diffs.reduce((a, b) => a + b, 0) / pairs.length).toFixed(2));
-              const [ciLow, ciHigh] = pairedBootstrapCi95(diffs);
-              const candAvg = Number((pairs.reduce((a, p) => a + p.cand, 0) / pairs.length).toFixed(2));
-              const vetoes = pairs.reduce((a, p) => a + p.vetoes, 0);
-              const spamCnt = pairs.filter((p) => p.spam).length;
-              if (delta >= 0.5 && ciLow >= 0 && vetoes === 0 && spamCnt === 0) {
-                candidatePromotion = {
-                  promptId: `G_V52_CLOUD_${RUN_ID}`,
-                  promptText: candPrompt,
-                  deltaScore: delta,
-                  ci95Low: ciLow,
-                  ci95High: ciHigh,
-                  devSelectScore: candAvg,
-                  devAuditScore: candAvg,
-                  critVetoes: vetoes,
-                  groupSpamFpPct: 0,
-                };
-              }
-            }
+          const rawAddons = Array.isArray(parsed?.addons) ? parsed.addons : (parsed?.improvedAddon ? [parsed.improvedAddon] : []);
+          for (const a of rawAddons.slice(0, 2)) {
+            if (typeof a === 'string' && a.trim().length >= 20) candidateAddons.push(a.trim().slice(0, 240));
           }
-        } catch {}
+        } catch (mutErr) { console.warn('[v60-gepa] mutation json parse skip:', mutErr?.message || 'err'); }
       }
     }
+    if (candidateAddons.length === 0) {
+      candidateAddons.push('Line 1 MUST state exact local money saved (JPY/TWD/THB/IDR) and minutes saved, followed by 2 numbered actionable steps naming 1 verified local app/hotline. Never invent app names or mention other countries.');
+    }
+
+    let bestPromo = null;
+    for (let cIdx = 0; cIdx < candidateAddons.length; cIdx += 1) {
+      const addon = candidateAddons[cIdx];
+      const candPrompt = `${auditLease.promptText}\n[V60_EVO_RULE_${cIdx + 1}] ${addon}`;
+      const candResults = await runPool(validInc, 2, async (item, idx) => {
+        if (item.model === 'guard') return { inc: item.grade.score, cand: item.grade.score, vetoes: 0, spam: false };
+        const scopedMem = scopeMemsForMarket(item.task.market);
+        const sys = `${candPrompt}\n\n[VERIFIED ${item.task.market} MEMORIES]\n${scopedMem}\n[STRICT MARKET LOCK] Answer strictly for ${item.task.market} in ${item.task.replyLang || 'the user language'}. Cite exact local numbers, real verified local apps/hotlines (never invent app names or domains), zero generic fluff, and never mix countries.`;
+        const r = await callPool('student', [{ role: 'system', content: sys }, { role: 'user', content: item.promptText }], idx, 360, item.platform);
+        if (!r.ok) return null;
+        const g = gradeReply(item.task, r.content);
+        return { inc: item.grade.score, cand: g.score, vetoes: g.critVetoes.length, spam: g.groupSpamFp };
+      });
+      const pairs = candResults.filter(Boolean);
+      if (pairs.length >= 6) {
+        const diffs = pairs.map((p) => p.cand - p.inc);
+        const delta = Number((diffs.reduce((a, b) => a + b, 0) / pairs.length).toFixed(2));
+        const [ciLow, ciHigh] = pairedBootstrapCi95(diffs);
+        const incAvg = Number((pairs.reduce((a, p) => a + p.inc, 0) / pairs.length).toFixed(2));
+        const candAvg = Number((pairs.reduce((a, p) => a + p.cand, 0) / pairs.length).toFixed(2));
+        const vetoes = pairs.reduce((a, p) => a + p.vetoes, 0);
+        const spamCnt = pairs.filter((p) => p.spam).length;
+        const passedGate = delta >= 0.5 && ciLow >= 0 && vetoes === 0 && spamCnt === 0;
+        gepaTrials.push({ cand: cIdx + 1, pairs: pairs.length, incAvg, candAvg, delta, ciLow, ciHigh, vetoes, passedGate });
+        if (passedGate && (!bestPromo || delta > bestPromo.deltaScore)) {
+          bestPromo = {
+            promptId: `G_V60_CLOUD_${RUN_ID}_C${cIdx + 1}`,
+            promptText: candPrompt,
+            deltaScore: delta,
+            ci95Low: ciLow,
+            ci95High: ciHigh,
+            devSelectScore: candAvg,
+            devAuditScore: candAvg,
+            critVetoes: vetoes,
+            groupSpamFpPct: 0,
+          };
+        }
+      }
+    }
+    candidatePromotion = bestPromo;
   }
 
   const receipts = validInc.map((x) => ({
@@ -494,7 +556,7 @@ Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id",
     forceLiveSync: true,
   });
 
-  console.log(JSON.stringify({ ok: true, shard: 'GEPA_REDTEAM', redTeamAdded: redAdded, gepaPromoted: Boolean(candidatePromotion), newMemories: newMemories.length, submitRes }, null, 2));
+  console.log(JSON.stringify({ ok: true, shard: 'GEPA_REDTEAM', validInc: validInc.length, redTeamAdded: redAdded, gepaTrials, gepaPromoted: Boolean(candidatePromotion), newMemories: newMemories.length, submitRes }, null, 2));
 }
 
 /**
@@ -559,26 +621,33 @@ async function runMarketOrCfAlignShard() {
         return { taskId: task.taskId, market: task.market, expectSilent: true, modelServed: 'v52_word_boundary_guard', score: g.score, passed: g.passed, groupSpamFp: false, critVetoes: [], latencyMs: 0, valid: true };
       }
 
-      const scopedMemLines = (lease.memories || [])
-        .filter((m) => String(m.market || '').toUpperCase() === String(task.market || '').toUpperCase())
+      // v60.0 CRITICAL FIX: read lease.activeMemories (previously wrong key lease.memories was always undefined!) + per-task market isolation
+      const taskMkt = String(task.market || '').toUpperCase();
+      const scopedMemLines = (lease.activeMemories || lease.memories || [])
+        .filter((m) => String(m.market || '').toUpperCase() === taskMkt || String(m.market || '').toUpperCase() === 'GLOBAL')
         .slice(0, 8)
         .map((m) => `- [${m.market}] ${m.lesson_text}`)
         .join('\n');
-      const marketLockLine = task.market === 'ID'
-        ? '[INDONESIA LOCK] Use ONLY IDR/Rp, QRIS, PB1+Service 15.5%, Traveloka/Tiket.com/Alfamart/Indomaret, OJK 157 / CekRekening.id / Police 110. NEVER mention Thailand numbers (1166/1441/THB).'
-        : `[STRICT MARKET LOCK] Answer strictly for ${task.market} using ONLY ${task.market} currency, apps, and hotlines.`;
+      const scopedGoldBlock = (lease.goldExemplars || [])
+        .filter((g) => String(g.market || '').toUpperCase() === taskMkt)
+        .slice(0, 2)
+        .map((g) => `Q: ${String(g.question_text || '').slice(0, 110)}\nA: ${String(g.answer_text || '').slice(0, 200)}`)
+        .join('\n---\n');
+      const marketLockLine = taskMkt === 'ID'
+        ? '[INDONESIA LOCK] Use ONLY IDR/Rp, QRIS, PB1+Service 15.5%, Traveloka/Tiket.com/Ferizy/Alfamart/Indomaret, OJK 157 / CekRekening.id / Police 110. NEVER mention Thailand numbers (1166/1441/THB).'
+        : `[STRICT MARKET LOCK] Answer strictly for ${taskMkt} using ONLY ${taskMkt} currency, verified local apps (never invent app names or domains), and official hotlines.`;
 
       const sys = [
         lease.promptText,
         '',
-        `[VERIFIED ${task.market} MEMORIES]`,
+        `[VERIFIED ${taskMkt} MEMORIES]`,
         scopedMemLines || '- Always lead with exact local money & time savings.',
         '',
         '[GOLD EXAMPLES]',
-        goldBlock || '(concise money/time action steps)',
+        scopedGoldBlock || '(concise money/time action steps)',
         liveFxHint ? `\n[LIVE OFFICIAL FX TODAY] ${liveFxHint}` : '',
         '',
-        `[STRICT v55] Reply in ${task.replyLang || 'the user language'}. Cite exact local prices/fees/time, name specific local apps or official hotlines, avoid vague "check official website" filler, and never mix countries. ${marketLockLine}`,
+        `[STRICT v60] Reply in ${task.replyLang || 'the user language'}. Cite exact local prices/fees/time, name specific verified local apps or official hotlines, avoid vague "check official website" filler, and never mix countries. ${marketLockLine}`,
       ].join('\n');
 
       const tokBudget = task.market === 'TH' ? 440 : 360;
