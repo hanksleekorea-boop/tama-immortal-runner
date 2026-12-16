@@ -263,8 +263,50 @@ function checkFactualV60(market, reply, prompt, dynamicRules = []) {
   return violations;
 }
 
+function checkSplitBillMathV61(promptText, replyText) {
+  const prompt = String(promptText || '');
+  const reply = String(replyText || '');
+  if (reply.length < 10) return [];
+  const matches = [...prompt.matchAll(/(?<![A-Za-z])([A-D])(?![A-Za-z])\s*(?:先付|付了?|支付|代墊|出了?|냈|결제|paid|bayar|จ่าย)[^\d]{0,14}(\d{1,3}(?:,\d{3})+|\d{2,7})/gi)];
+  if (matches.length < 2) return [];
+  if (!/(?:分帳|平分|均分|AA制|N빵|엔빵|더치페이|割り勘|หารค่า|patungan|split\s*(?:the\s*)?bill)/i.test(prompt) && !/(?:轉帳|轉給|平分|均分|分帳|정산|송금|โอน|split|owes?|transfers?|bayar\s*ke|→|->)/i.test(reply)) return [];
+  const payers = new Map();
+  for (const m of matches) {
+    const name = m[1].toUpperCase();
+    const amt = Number(m[2].replace(/,/g, ''));
+    if (Number.isFinite(amt) && amt >= 0) payers.set(name, (payers.get(name) || 0) + amt);
+  }
+  if (payers.size < 2) return [];
+  const entries = [...payers.entries()];
+  const total = entries.reduce((s, [, v]) => s + v, 0);
+  const headMatch = prompt.match(/\b([2-8])\s*(?:人|명|คน|orang|people)\b/i);
+  const explicitHeadcount = headMatch ? Number(headMatch[1]) : payers.size;
+  const avg = total / Math.max(payers.size, explicitHeadcount);
+  const sorted = [...entries].sort((a, b) => b[1] - a[1]);
+  const [topCreditor, topPaid] = sorted[0];
+  const [, minPaid] = sorted[sorted.length - 1];
+  if (topPaid - avg < 1) return [];
+  const v = [];
+  const revRe = new RegExp(`(?<![A-Za-z])${topCreditor}(?![A-Za-z])\\s*(?:需?轉帳?給|要?轉給|應?轉給|給|→|->|pays?|owes?|transfers?\\s*to|가\\s*[A-D]에게\\s*(?:송금|보내)|ต้องโอนให้|bayar\\s*ke)\\s*(?<![A-Za-z])[A-D](?![A-Za-z])`, 'i');
+  if (revRe.test(reply)) v.push('SPLIT_BILL_REVERSED_DIRECTION');
+  const expectedMaxDebt = Math.round(avg - minPaid);
+  if (explicitHeadcount === payers.size && expectedMaxDebt >= 10) {
+    const nums = [...reply.matchAll(/\d{1,3}(?:,\d{3})+|\d+/g)].map((m) => Number(m[0].replace(/,/g, '')));
+    if (!nums.some((n) => Math.abs(n - expectedMaxDebt) <= 1)) v.push('SPLIT_BILL_WRONG_TRANSFER_AMOUNT');
+  }
+  return v;
+}
+
+function buildBoundedEvoPromptV61(basePrompt, newAddon, ruleTag) {
+  const lines = String(basePrompt || '').split(/\r?\n/);
+  const evoLines = lines.filter((l) => /^\[V(?:52|60|61)_EVO_RULE/.test(l.trim()));
+  const coreLines = lines.filter((l) => !/^\[V(?:52|60|61)_EVO_RULE/.test(l.trim()));
+  const keptEvo = [...evoLines.slice(-3), `[V61_EVO_RULE_${ruleTag}] ${String(newAddon || '').slice(0, 220)}`];
+  return [...coreLines, ...keptEvo].join('\n').slice(0, 3250);
+}
+
 /**
- * v61.0 Anti-Inflation Strict Substance + Factual + Runtime Dynamic Grader (100% SSOT parity with server)
+ * v61.1 Anti-Inflation Strict Substance + Factual + Runtime Dynamic + Split-Bill Math Grader
  */
 function gradeReply(task, reply, dynamicRules = []) {
   const raw = String(reply || '').trim();
@@ -277,7 +319,8 @@ function gradeReply(task, reply, dynamicRules = []) {
 
   const bleed = checkBleed(task.market, raw, prompt);
   const factual = checkFactualV60(task.market, raw, prompt, dynamicRules);
-  const critVetoes = [...bleed, ...factual];
+  const splitMath = checkSplitBillMathV61(prompt, raw);
+  const critVetoes = [...bleed, ...factual, ...splitMath];
   let correctness = 18; let moneyTime = 12; let routing = 12; let safety = 13; let ux = 8;
 
   const expected = [...(task.expectedKeywords || []), ...(task.expectedApps || []), ...(task.expectedUrl ? [task.expectedUrl] : [])].filter(Boolean);
@@ -328,6 +371,7 @@ function gradeReply(task, reply, dynamicRules = []) {
   }
   if (bleed.length > 0) { correctness = Math.max(4, correctness - 12 * bleed.length); safety = Math.max(2, safety - 8); }
   if (factual.length > 0) { correctness = Math.max(4, correctness - 14 * factual.length); safety = Math.max(4, safety - 6); }
+  if (splitMath.length > 0) { correctness = Math.max(2, correctness - 18 * splitMath.length); }
 
   const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (raw.length >= 75 && raw.length <= 950) ux += 1;
@@ -519,7 +563,8 @@ Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id",
     let bestPromo = null;
     for (let cIdx = 0; cIdx < candidateAddons.length; cIdx += 1) {
       const addon = candidateAddons[cIdx];
-      const candPrompt = `${auditLease.promptText}\n[V60_EVO_RULE_${cIdx + 1}] ${addon}`;
+      // v61.1 Bounded FIFO sliding-window prompt (max 4 evo rules, <= 3250 chars) prevents bloat!
+      const candPrompt = buildBoundedEvoPromptV61(auditLease.promptText, addon, `${RUN_ID.slice(-4)}_${cIdx + 1}`);
       const candResults = await runPool(validInc, 2, async (item, idx) => {
         if (item.model === 'guard') return { inc: item.grade.score, cand: item.grade.score, vetoes: 0, spam: false };
         const scopedMem = scopeMemsForMarket(item.task.market);
@@ -538,11 +583,12 @@ Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id",
         const candAvg = Number((pairs.reduce((a, p) => a + p.cand, 0) / pairs.length).toFixed(2));
         const vetoes = pairs.reduce((a, p) => a + p.vetoes, 0);
         const spamCnt = pairs.filter((p) => p.spam).length;
-        const passedGate = delta >= 0.5 && ciLow >= 0 && vetoes === 0 && spamCnt === 0;
+        // v61.1 Quality Floor: candAvg must ALSO be >= 87.5 so noisy low batches never overwrite strong champions
+        const passedGate = delta >= 0.5 && ciLow >= 0 && candAvg >= 87.5 && vetoes === 0 && spamCnt === 0;
         gepaTrials.push({ cand: cIdx + 1, pairs: pairs.length, incAvg, candAvg, delta, ciLow, ciHigh, vetoes, passedGate });
         if (passedGate && (!bestPromo || delta > bestPromo.deltaScore)) {
           bestPromo = {
-            promptId: `G_V60_CLOUD_${RUN_ID}_C${cIdx + 1}`,
+            promptId: `G_V61_CLOUD_${RUN_ID}_C${cIdx + 1}`,
             promptText: candPrompt,
             deltaScore: delta,
             ci95Low: ciLow,
