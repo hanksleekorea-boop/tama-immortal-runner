@@ -1,51 +1,71 @@
 #!/usr/bin/env node
-// Tama-chan v61.0 Cloud-Immortal Twice-Daily First-Principles Audit + Autonomous Meta-Critic ($0 paid APIs)
+// Tama-chan v61.1 Cloud-Immortal Twice-Daily First-Principles Audit + 13-Provider Autonomous Meta-Critic ($0 paid APIs)
 import crypto from 'node:crypto';
 
 const CANONICAL_API_BASE = 'https://bangkok.scanners.cc';
 const HMAC_SECRET = String(process.env.TAMA_V50_HMAC_SECRET || '').trim();
 const RAW_KEYS = String(process.env.TAMA_FREE_LLM_KEYS_JSON || '{}');
 if (!HMAC_SECRET) {
-  console.error('[v61-cloud] Missing TAMA_V50_HMAC_SECRET');
+  console.error('[v61.1-cloud] Missing TAMA_V50_HMAC_SECRET');
   process.exit(1);
 }
 
+const FORBIDDEN_HOST_RE = /(?:generativelanguage\.googleapis\.com|aiplatform\.googleapis\.com|vertexai|openai\.com|anthropic\.com)/i;
+
+// Exact working 13-provider free fleet mirrored from runner.mjs ($0 paid APIs)
 const FREE_SPECS = [
-  { key: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', model: 'llama-3.3-70b-versatile' },
-  { key: 'cerebras', url: 'https://api.cerebras.ai/v1/chat/completions', model: 'llama-3.3-70b' },
-  { key: 'sambanova', url: 'https://api.sambanova.ai/v1/chat/completions', model: 'Meta-Llama-3.3-70B-Instruct' },
-  { key: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'meta-llama/llama-3.3-70b-instruct:free' },
+  { key: 'cohere', url: 'https://api.cohere.ai/compatibility/v1/chat/completions', model: 'command-a-03-2025' },
+  { key: 'mistral', url: 'https://api.mistral.ai/v1/chat/completions', model: 'mistral-small-latest' },
+  { key: 'ovh', url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', model: 'Meta-Llama-3_3-70B-Instruct' },
+  { key: 'sealion', url: 'https://api.sea-lion.ai/v1/chat/completions', model: 'aisingapore/Gemma-SEA-LION-v4-27B-IT' },
+  { key: 'typhoon', url: 'https://api.opentyphoon.ai/v1/chat/completions', model: 'typhoon-v2.5-30b-a3b-instruct' },
+  { key: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', model: 'qwen/qwen3.8-27b' },
+  { key: 'zhipu', url: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.5-flash' },
+  { key: 'inferbase', url: 'https://api.inferbase.ai/v1/chat/completions', model: 'deepseek-v4-flash:fp8' },
+  { key: 'agnes', url: 'https://apihub.agnes-ai.com/v1/chat/completions', model: 'agnes-3.0-flash' },
+  { key: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'nvidia/nemotron-3.5-super-vl:free' },
+  { key: 'routeway', url: 'https://api.routeway.ai/v1/chat/completions', model: 'gemma-4-26b-a4b-it-chimerax:free' },
+  { key: 'requesty', url: 'https://router.requesty.ai/v1/chat/completions', model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning' },
+  { key: 'kilo', url: 'https://api.kilo.ai/api/gateway/v1/chat/completions', model: 'nvidia/nemotron-3.5-lightning:free' },
 ];
 
 function parseKeys() {
   try { return JSON.parse(RAW_KEYS); } catch { return {}; }
 }
 
-async function callFreeMetaLlm(messages, maxTokens = 550) {
+async function callFreeMetaLlm(messages, maxTokens = 550, excludeProvider = '') {
   const keys = parseKeys();
+  const errs = [];
   for (const spec of FREE_SPECS) {
+    if (excludeProvider && spec.key === excludeProvider) continue;
+    if (FORBIDDEN_HOST_RE.test(spec.url)) continue;
     const raw = keys[spec.key];
-    const apiKey = Array.isArray(raw) ? raw[0] : (typeof raw === 'string' ? raw : '');
-    if (!apiKey || !apiKey.trim()) continue;
-    try {
-      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey.trim()}` };
-      if (spec.key === 'openrouter') {
-        headers['HTTP-Referer'] = CANONICAL_API_BASE;
-        headers['X-Title'] = 'Tama-v61-Meta-Critic';
+    const keyList = (Array.isArray(raw) ? raw : (typeof raw === 'string' ? [raw] : [])).filter((k) => typeof k === 'string' && k.trim().length > 4);
+    if (keyList.length === 0) continue;
+    for (const apiKey of keyList.slice(0, 2)) {
+      try {
+        const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey.trim()}` };
+        if (spec.key === 'openrouter') {
+          headers['HTTP-Referer'] = CANONICAL_API_BASE;
+          headers['X-Title'] = 'Tama-v61.1-Meta-Critic';
+        }
+        const res = await fetch(spec.url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ model: spec.model, messages, temperature: 0.1, max_tokens: maxTokens }),
+          signal: AbortSignal.timeout(22_000),
+        });
+        if (!res.ok) { errs.push(`${spec.key}:${res.status}`); continue; }
+        const json = await res.json();
+        const content = String(json?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+        if (content.length >= 2) return { ok: true, provider: `${spec.key}:${spec.model}`, content };
+        errs.push(`${spec.key}:empty`);
+      } catch (e) {
+        errs.push(`${spec.key}:${String(e?.message || 'err').slice(0, 24)}`);
       }
-      const res = await fetch(spec.url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ model: spec.model, messages, temperature: 0.1, max_tokens: maxTokens }),
-        signal: AbortSignal.timeout(20_000),
-      });
-      if (!res.ok) continue;
-      const json = await res.json();
-      const content = String(json?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-      if (content.length >= 2) return { ok: true, provider: spec.key, content };
-    } catch { /* try next free provider */ }
+    }
   }
-  return { ok: false, provider: 'none', content: '' };
+  return { ok: false, provider: 'none', content: '', errs: errs.slice(0, 10) };
 }
 
 async function signedReq(method, endpointPath, bodyObj = null) {
@@ -87,14 +107,14 @@ async function runCloudMetaCriticV61() {
 Inspect these ${compact.length} cards ONLY for CLEAR, UNDENIABLE factual hallucinations:
 - Invented/non-existent app names or fake official domains (e.g. rakuten-travel.co.jp, KospaNet)
 - Wrong emergency/consumer hotlines (e.g. TW 1925 instead of 1950, TH 1500 instead of 1166)
-- Wildly inaccurate (>2x off) official fares/taxes.
+- Wildly inaccurate (>2x off) official fares/taxes or reversed split-bill math (top payer paying money out instead of receiving).
 Do NOT flag normal phrasing or valid local apps (Grab, Gojek, HungryHub, Eatigo, Ferizy, SmartEX, Vieshow, LINE GO, 55688, SeaBank, Jenius, Tabelog, HotPepper).
 Return ONLY valid JSON: {"findings":[{"cardId":"...","market":"JP|TW|TH|ID","badToken":"exact hallucinated token 4-60 chars or empty","exemptToken":"correct real term","realFact":"<=180 char verified correction"}]}
 If all cards are factually sound, return {"findings":[]}.
 Cards:\n${JSON.stringify(compact)}`;
 
   const llm = await callFreeMetaLlm([{ role: 'user', content: auditPrompt }], 650);
-  if (!llm.ok) return { ok: true, skipped: true, reason: 'no_free_llm_available', cardsAudited: cards.length };
+  if (!llm.ok) return { ok: true, skipped: true, reason: 'no_free_llm_available', errs: llm.errs || [], cardsAudited: cards.length };
 
   let findings = [];
   const m = llm.content.match(/\{[\s\S]*\}/);
@@ -109,13 +129,21 @@ Cards:\n${JSON.stringify(compact)}`;
   const verifiedQuarantine = [];
   const verifiedRules = [];
   const verifiedMemories = [];
+  const primaryProviderKey = String(llm.provider || '').split(':')[0];
 
   for (const f of findings) {
     if (!f?.cardId || !validCardIds.has(f.cardId)) continue;
-    const verify = await callFreeMetaLlm([{
+    // Disjoint second-opinion check using a DIFFERENT free provider when available!
+    let verify = await callFreeMetaLlm([{
       role: 'user',
-      content: `Double-check this factual error claim. Reply ONLY "CONFIRM" if it is 100% undeniably a real factual error (fake app/domain/hotline or >2x wrong official fare), otherwise reply "REJECT".\nMarket: ${f.market}\nBad token: ${f.badToken || ''}\nCorrection: ${f.realFact || ''}`,
-    }], 20);
+      content: `Double-check this factual error claim. Reply ONLY "CONFIRM" if it is 100% undeniably a real factual error (fake app/domain/hotline, reversed split-bill math, or >2x wrong official fare), otherwise reply "REJECT".\nMarket: ${f.market}\nBad token: ${f.badToken || ''}\nCorrection: ${f.realFact || ''}`,
+    }], 20, primaryProviderKey);
+    if (!verify.ok) {
+      verify = await callFreeMetaLlm([{
+        role: 'user',
+        content: `Double-check this factual error claim. Reply ONLY "CONFIRM" if it is 100% undeniably a real factual error, otherwise reply "REJECT".\nMarket: ${f.market}\nBad token: ${f.badToken || ''}\nCorrection: ${f.realFact || ''}`,
+      }], 20);
+    }
     if (!verify.ok || !/^CONFIRM\b/i.test(verify.content.trim())) continue;
     verifiedQuarantine.push(f.cardId);
     if (f.badToken && String(f.badToken).trim().length >= 5) {
