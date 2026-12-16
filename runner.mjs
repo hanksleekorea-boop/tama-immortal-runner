@@ -297,6 +297,35 @@ function checkSplitBillMathV61(promptText, replyText) {
   return v;
 }
 
+function checkCardContaminationV62(market, replyText, promptText) {
+  const mkt = String(market || 'GLOBAL').toUpperCase();
+  const reply = String(replyText || '');
+  const prompt = String(promptText || '');
+  const v = [];
+  if (/(?:\b0811[-\s]?1234[-\s]?567\b|\b0912[-\s]?345[-\s]?678\b|\b010[-\s]?1234[-\s]?5678\b|\b0800[-\s]?123[-\s]?456\b|\b555[-\s]?01\d{2}\b|\b1234[-\s]?5678\b)/i.test(reply) && !/1234/.test(prompt)) {
+    v.push('FAKE_PLACEHOLDER_PHONE');
+  }
+  const curMap = {
+    TW: /(?:฿\s*\d|\b\d[\d,.]*\s*THB\b|บาท|Rp\.?\s*\d)/i,
+    TH: /(?:NT\$\s*\d|\b\d[\d,.]*\s*TWD\b|\d[\d,.]*\s*円|Rp\.?\s*\d)/i,
+    JP: /(?:฿\s*\d|\b\d[\d,.]*\s*THB\b|NT\$\s*\d|Rp\.?\s*\d)/i,
+    ID: /(?:฿\s*\d|\b\d[\d,.]*\s*THB\b|NT\$\s*\d|\d[\d,.]*\s*円)/i,
+  };
+  if (curMap[mkt] && curMap[mkt].test(reply) && !curMap[mkt].test(prompt)) v.push(`${mkt}_FOREIGN_CURRENCY_LEAK`);
+  if (/(?:\(\s*NEVER\s+[A-Za-z0-9_-]{3,30}\s*\)|NEVER\s+hallucinate|\b\d{2,5}\.\d{5,6}\s*(?:JPY|THB|TWD|IDR|KRW|USD)\b)/i.test(reply)) {
+    v.push('INTERNAL_PROMPT_OR_FX_LEAK');
+  }
+  if ((mkt === 'ID' || mkt === 'TH') && /未確認|確認できません/.test(reply) && !/未確認/.test(prompt)) {
+    v.push('CJK_TOKEN_IN_NON_CJK_MARKET');
+  }
+  if (mkt === 'JP' && /(?:成田|Narita|羽田|Haneda|那覇|Naha|沖縄|Okinawa)/i.test(`${prompt} ${reply}`) && /\bSmartEX\b/i.test(reply) && !/(?:新幹線|Shinkansen|東京駅|品川|京都|大阪|博多)/i.test(prompt)) {
+    v.push('JP_SMARTEX_AIRPORT_MISMATCH');
+  }
+  if (mkt === 'JP' && /空港ATM.{0,24}(?:DCC非対象|DCC不要|円建て表示のみ)/i.test(reply)) v.push('JP_ATM_NO_DCC_MYTH');
+  if (mkt === 'TW' && /(?:iFoodie|愛食記)/i.test(reply) && /(?:腳踏車|單車|還車|已歸還|騎車)/i.test(`${prompt} ${reply}`)) v.push('TW_IFOODIE_BIKE_MISMATCH');
+  return v;
+}
+
 function buildBoundedEvoPromptV61(basePrompt, newAddon, ruleTag) {
   const lines = String(basePrompt || '').split(/\r?\n/);
   const evoLines = lines.filter((l) => /^\[V(?:52|60|61)_EVO_RULE/.test(l.trim()));
@@ -320,7 +349,8 @@ function gradeReply(task, reply, dynamicRules = []) {
   const bleed = checkBleed(task.market, raw, prompt);
   const factual = checkFactualV60(task.market, raw, prompt, dynamicRules);
   const splitMath = checkSplitBillMathV61(prompt, raw);
-  const critVetoes = [...bleed, ...factual, ...splitMath];
+  const contam = checkCardContaminationV62(task.market, raw, prompt);
+  const critVetoes = [...bleed, ...factual, ...splitMath, ...contam];
   let correctness = 18; let moneyTime = 12; let routing = 12; let safety = 13; let ux = 8;
 
   const expected = [...(task.expectedKeywords || []), ...(task.expectedApps || []), ...(task.expectedUrl ? [task.expectedUrl] : [])].filter(Boolean);
@@ -372,6 +402,7 @@ function gradeReply(task, reply, dynamicRules = []) {
   if (bleed.length > 0) { correctness = Math.max(4, correctness - 12 * bleed.length); safety = Math.max(2, safety - 8); }
   if (factual.length > 0) { correctness = Math.max(4, correctness - 14 * factual.length); safety = Math.max(4, safety - 6); }
   if (splitMath.length > 0) { correctness = Math.max(2, correctness - 18 * splitMath.length); }
+  if (contam.length > 0) { correctness = Math.max(2, correctness - 14 * contam.length); safety = Math.max(4, safety - 5); }
 
   const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (raw.length >= 75 && raw.length <= 950) ux += 1;
@@ -716,7 +747,7 @@ async function runMarketOrCfAlignShard() {
         scopedGoldBlock || '(concise money/time action steps)',
         liveFxHint ? `\n[LIVE OFFICIAL FX TODAY] ${liveFxHint}` : '',
         '',
-        `[STRICT v60] Reply in ${task.replyLang || 'the user language'}. Cite exact local prices/fees/time, name specific verified local apps or official hotlines, avoid vague "check official website" filler, and never mix countries. ${marketLockLine}`,
+        `[v62.0 INSTANT SAVINGS CARD FACTORY] Output a scannable Instagram-card solution in ${task.replyLang || 'the user language'}: Line 1 = exact money & minutes saved headline; Lines 2-4 = 3 short numbered steps with verified local apps/prices; Final line = 1 trap warning & official hotline. NEVER invent fake phone numbers (0811-1234-567), NEVER copy raw 6-decimal FX rates, NEVER echo internal rules like (NEVER ...), and NEVER mix foreign currencies or kanji into TH/ID. ${marketLockLine}`,
       ].join('\n');
 
       const tokBudget = task.market === 'TH' ? 440 : 360;
@@ -744,7 +775,7 @@ async function runMarketOrCfAlignShard() {
         weakTraces.push({ taskId: task.taskId, market: task.market, promptText: promptText.slice(0, 180), reply: res.content.slice(0, 200), score: g.score, vetoes: g.critVetoes, critique: judgeCritique });
         const retryRole = isCfAlign ? 'student' : 'student';
         const retry = await callPool(retryRole, [
-          { role: 'system', content: `${sys}\n[DPO UPGRADE FIX] Previous draft scored ${g.score}/100${judgeCritique ? ` (Judge: ${judgeCritique})` : ''}. Rewrite concisely with exact local numbers/fees, concrete time saved, named local apps/hotlines, and honest "未確認" if real-time.` },
+          { role: 'system', content: `${sys}\n[DPO CARD UPGRADE FIX] Previous draft scored ${g.score}/100${judgeCritique ? ` (Judge: ${judgeCritique})` : ''}. Rewrite as a tight Instagram-style 3-step savings card with exact local numbers, minutes saved, verified local app/hotline, zero fake placeholder phones, and honest real-time abstention strictly in ${task.replyLang || 'the user language'} (never mix Japanese kanji into TH/ID/EN).` },
           { role: 'user', content: promptText },
         ], idx + loop + 2, 340);
         if (retry.ok) {
