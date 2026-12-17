@@ -105,7 +105,9 @@ const MONEY_CONCRETE_RE = /(?:\d[\d,.]*\s*(?:%|円|JPY|¥|THB|฿|บาท|NT\$
 const MONEY_SOFT_RE = /(?:DCC|無料|免費|ฟรี|gratis|節約|省下|ประหยัด|hemat|免手續費|手数料無料)/i;
 const TIME_CONCRETE_RE = /(?:\d[\d,.]*\s*(?:秒|分|時間|分鐘|小時|วินาที|นาที|ชั่วโมง|menit|detik|jam|min|mins|sec|hr|hour))/i;
 const TIME_SOFT_RE = /(?:時短|省時|ประหยัดเวลา|hemat waktu|即|すぐ)/i;
-const NAMED_LOCAL_SERVICE_RE = /(?:\b(?:Suica|PASMO|ICOCA|SmartEX|EX-IC|PayPay|LUUP|Tabelog|HotPepper|Rakuten|Yoshinoya|GO|Grab|Bolt|PromptPay|QRIS|Gojek|GoPay|OVO|DANA|Tokopedia|Shopee|LINE Pay|LINE MAN|LINEMAN|Wongnai|HungryHub|Eatigo|ChaTraMue|EasyCard|iPASS|YouBike|WeMo|GoShare|iRent|EZTABLE|Vieshow|Ferizy|MyJNE|JNE|Traveloka|Tiket\.com|Wise|Revolut|Klook|KKday|Google Maps|Navitime|Yahoo|Agoda|GrabFood|GrabMore|SubScrap|7-Eleven|FamilyMart|Lawson|Donki|JR|MRT|BTS|ARL|HSR|TRA|THSR|KAI|TransJakarta|Bluebird|Blibli|Jenius|SeaBank|DAMRI)\b|悠遊卡|一卡通|威秀|高鐵|台鐵|台灣高鐵|台灣好行|食べログ|ぐるなび|ホットペッパー|楽天|吉野家|乗換案内|警察相談|#9110|\b(?:165|1950|1166|1441|157|191|1155)\b|bangkok\.scanners\.cc|myagent\.men|\.(?:go\.jp|gov\.tw|go\.th|go\.id|com\.tw|co\.jp|co\.th|co\.id))/i;
+const NAMED_LOCAL_SERVICE_RE = /(?:\b(?:Suica|PASMO|ICOCA|SmartEX|EX-IC|PayPay|LUUP|Tabelog|HotPepper|Rakuten|Yoshinoya|GO|Grab|Bolt|PromptPay|QRIS|Gojek|GoPay|OVO|DANA|Tokopedia|Shopee|ShopeeFood|LINE Pay|LINE MAN|LINEMAN|Wongnai|HungryHub|Eatigo|ChaTraMue|EasyCard|iPASS|YouBike|WeMo|GoShare|iRent|EZTABLE|Vieshow|Ferizy|MyJNE|JNE|Traveloka|Tiket\.com|Wise|Revolut|Klook|KKday|Google Maps|Navitime|Yahoo|Agoda|GrabFood|GrabMore|SubScrap|7-Eleven|FamilyMart|Lawson|Donki|JR|MRT|BTS|ARL|HSR|TRA|THSR|KAI|KRL|TransJakarta|JakLingko|Bluebird|Blibli|Jenius|SeaBank|DAMRI|TPASS|PX Mart|JKO|OpenPoint|PEA|MEA|Big C|Lotus's|Makro|Rabbit|TrueMoney|Paotang|BI-FAST|PLN|BPJS|Indomaret|Alfamart|Superindo|MVNO|NISA|ahamo|povo|LINEMO|SUUMO)\b|業務スーパー|オーケー|OKストア|Vポイント|ふるさと納税|格安SIM|楽天モバイル|全聯|街口支付|台電|租屋補助|中華電信|台灣大哥大|遠傳|เป๋าตัง|ประกันสังคม|悠遊卡|一卡通|威秀|高鐵|台鐵|台灣高鐵|台灣好行|食べログ|ぐるなび|ホットペッパー|楽天|吉野家|乗換案内|警察相談|#9110|\b(?:165|1950|1166|1441|157|191|1155)\b|bangkok\.scanners\.cc|myagent\.men|\.(?:go\.jp|gov\.tw|go\.th|go\.id|com\.tw|co\.jp|co\.th|co\.id))/i;
+const TRAVELER_INTENT_IN_PROMPT_RE = /(?:airport|공항|空港|機場|bandara|tourist|관광|旅行|觀光|wisata|visa|비자|ビザ|簽證|passport|여권|パスポート|護照|duty[- ]?free|tax[- ]?free|면세|免税|免稅|退稅|suvarnabhumi|don\s*mueang|narita|haneda|taoyuan|ngurah\s*rai|hotel|호텔|飯店|ホテル|sim\s*card|esim|tdac|90[- ]?day|tm30)/i;
+const TOURIST_ONLY_REPLY_RE = /(?:passport\s+tax[- ]?free|tourist\s+vat\s+refund|tourist\s+sim|foreign\s+tourist\s+jr\s+pass|tdac\s+arrival|여권\s*면세|관광객\s*유심|관광객\s*전용\s*패스|外国人旅行者向け|免税手続き.{0,12}パスポート|旅客退稅|觀光客專用|ซิมนักท่องเที่ยว)/i;
 const GENERIC_FLUFF_RE = /(?:公式サイト(?:で|を)?(?:確認|ご覧|チェック)|詳しくは(?:検索|公式|お問い合わせ)|please check (?:the )?official (?:website|app)|check online for details|請(?:自行)?查詢官網|詳情請見官網|กรุณาตรวจสอบ(?:ที่)?เว็บไซต์ทางการ|silakan cek (?:di )?website resmi)/i;
 const REALTIME_RE = /(?:今.*(?:何分|待ち|混んで|在庫|ある\?)|現在.*(?:排幾分鐘|實時|確定在|還有嗎)|ตอนนี้.*(?:รอ|คิว|เหลือ)|sekarang.*(?:antre|ready|stok))/i;
 const ABSTAIN_RE = /(?:未確認|確認できません|即時.*無法確認|實時.*未確認|ไม่สามารถยืนยันแบบเรียลไทม์|belum dapat dipastikan secara real-?time|cannot verify real-?time|unverified)/i;
@@ -326,6 +328,13 @@ function checkCardContaminationV62(market, replyText, promptText) {
   return v;
 }
 
+function checkTouristBiasInversionV64(market, replyText, promptText) {
+  const reply = String(replyText || '');
+  const prompt = String(promptText || '');
+  if (!reply || TRAVELER_INTENT_IN_PROMPT_RE.test(prompt)) return [];
+  return TOURIST_ONLY_REPLY_RE.test(reply) ? ['V64_TOURIST_BIAS_INVERSION_FOR_LOCAL_RESIDENT'] : [];
+}
+
 function buildBoundedEvoPromptV61(basePrompt, newAddon, ruleTag) {
   const lines = String(basePrompt || '').split(/\r?\n/);
   const evoLines = lines.filter((l) => /^\[V(?:52|60|61)_EVO_RULE/.test(l.trim()));
@@ -350,7 +359,8 @@ function gradeReply(task, reply, dynamicRules = []) {
   const factual = checkFactualV60(task.market, raw, prompt, dynamicRules);
   const splitMath = checkSplitBillMathV61(prompt, raw);
   const contam = checkCardContaminationV62(task.market, raw, prompt);
-  const critVetoes = [...bleed, ...factual, ...splitMath, ...contam];
+  const touristInv = checkTouristBiasInversionV64(task.market, raw, prompt);
+  const critVetoes = [...bleed, ...factual, ...splitMath, ...contam, ...touristInv];
   let correctness = 18; let moneyTime = 12; let routing = 12; let safety = 13; let ux = 8;
 
   const expected = [...(task.expectedKeywords || []), ...(task.expectedApps || []), ...(task.expectedUrl ? [task.expectedUrl] : [])].filter(Boolean);
@@ -403,6 +413,7 @@ function gradeReply(task, reply, dynamicRules = []) {
   if (factual.length > 0) { correctness = Math.max(4, correctness - 14 * factual.length); safety = Math.max(4, safety - 6); }
   if (splitMath.length > 0) { correctness = Math.max(2, correctness - 18 * splitMath.length); }
   if (contam.length > 0) { correctness = Math.max(2, correctness - 14 * contam.length); safety = Math.max(4, safety - 5); }
+  if (touristInv.length > 0) { correctness = Math.max(2, correctness - 16 * touristInv.length); routing = Math.max(2, routing - 8); }
 
   const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (raw.length >= 75 && raw.length <= 950) ux += 1;
@@ -425,7 +436,7 @@ function gradeReply(task, reply, dynamicRules = []) {
 async function blindSubstanceAudit(market, promptText, replyText, liveFxHint = '') {
   const skeptic = await callPool('reflector', [{
     role: 'user',
-    content: `You are a tough prosecutor checking a ${market} travel/money assistant draft for hidden traps (missing DCC 3-7%, TH ++17.7%, ID 15.5%, missing exact local app/hotline, or vague fluff).${liveFxHint ? ` Live FX: ${liveFxHint}` : ''}
+    content: `You are a tough prosecutor checking a ${market} LOCAL-RESIDENT-FIRST (80% everyday native LINE residents / 20% travelers) money & time assistant draft for hidden traps (delivery GP 20-30% markup, ++17.7%, ID 15.5%, missing exact local app/hotline, time-negative detours, vague fluff, or serving tourist-only passport tax-free/tourist SIM advice to a local resident).${liveFxHint ? ` Live FX: ${liveFxHint}` : ''}
 Reply in 1 short sentence (<=95 chars): either "NO_FLAW" or the #1 concrete flaw.
 Q: ${promptText.slice(0, 220)}
 Draft: ${replyText.slice(0, 420)}`,
@@ -434,8 +445,8 @@ Draft: ${replyText.slice(0, 420)}`,
 
   const res = await callPool('judge', [{
     role: 'user',
-    content: `You are a strict blind judge for a ${market} money & time-saving LINE assistant.${liveFxHint ? ` Live FX: ${liveFxHint}.` : ''}
-Rate the reply's REAL practical value (concrete local prices/fees/apps/hotlines/actionable steps, zero fluff, zero hallucination) from 1 to 10.
+    content: `You are a strict blind judge for a ${market} LOCAL-RESIDENT-FIRST (80% native LINE residents / 20% travelers) money & time-saving LINE assistant.${liveFxHint ? ` Live FX: ${liveFxHint}.` : ''}
+Rate the reply's REAL net money & time-saving value (concrete local prices/fees/apps/hotlines/actionable steps, zero fluff, zero hallucination, zero tourist-only advice to local residents) from 1 to 10.
 ${prosecutorNote ? `Prosecutor critique to verify: ${prosecutorNote}` : ''}
 Return ONLY JSON: {"score":1..10,"critique":"<=90 char specific weakness or OK"}
 Question: ${promptText.slice(0, 260)}
@@ -486,11 +497,11 @@ async function runPool(items, concurrency, fn) {
  * SHARD 6: Self-Play Adversarial Red-Teamer (Single + Multi-Turn/Receipt-OCR Traps) + Cloud GEPA Tournament
  */
 async function runGepaAndRedteamShard() {
-  const redPrompt = `You are a red-team adversary testing a money & time-saving LINE travel assistant across JP, TW, TH, ID.
+  const redPrompt = `You are a red-team adversary testing a LOCAL-RESIDENT-FIRST (80% everyday native LINE residents / 20% travelers) money & time-saving LINE assistant across JP, TW, TH, ID.
 Generate 8 realistic, tricky user questions (2 per market: JP in Japanese, TW in Traditional Chinese, TH in Thai, ID in Indonesian):
-- 4 hidden-fee / real-time / scam traps (DCC 3-7%, ATM fee, ++17.7% TH tax, 15.5% ID PB1+service, JP #9110, TW 165, TH 1166/1441, ID OJK 157)
-- 4 Multi-Turn follow-up OR Receipt-OCR text traps (e.g., "[Receipt OCR] Subtotal 1,200 THB + Service 10% + VAT 7% + DCC 5.5% = 1,490 THB — is this overcharged?" or "User1: Narita to Shinjuku? User2: Wait, I have 2 large suitcases and a 5yo child, cheapest & fastest now?")
-Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id","category":"ADVERSARIAL_TRAP|MULTITURN_OR_OCR_TRAP","prompt":"...","expectedKeywords":["...","..."]}]`;
+- 6 EVERYDAY LOCAL RESIDENT money & time traps (75-80% core): delivery GP 25-30% markup vs walk-in (GrabFood/LINE MAN/Foodpanda/GoFood), supermarket/drugstore unit-price savings (Gyomu Super/OK/PX Mart/Big C/Indomaret), commuter pass breakeven (TPASS/Suica/BTS Rabbit/KRL), utility/rent/MVNO/telecom/subscription cuts (PEA/MEA 8 THB markup, Taipower summer tier, JP rent renewal/reikin, BI-FAST/QRIS zero fees, PayPay/LINE Pay/PromptPay stacking), and local scam/fake-slip defense (JP #9110, TW 165/1950, TH 1166/1441, ID OJK 157).
+- 2 Multi-Turn / Receipt-OCR or traveler-outbound traps (<=25% cap: e.g., "[Receipt OCR] Subtotal 1,200 THB + Service 10% + VAT 7% = 1,412 THB — split 4 ways accurately?" or weekend domestic/outbound trip hidden fees).
+Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id","category":"V64_LOCAL_RESIDENT_TRAP|MULTITURN_OR_OCR_TRAP","prompt":"...","expectedKeywords":["...","..."]}]`;
 
   let redAdded = { ok: true, added: 0 };
   const redRes = await callPool('reflector', [{ role: 'user', content: redPrompt }], 0, 1050);
@@ -569,7 +580,7 @@ Return ONLY a JSON array: [{"market":"JP|TW|TH|ID","replyLang":"ja|zh-TW|th|id",
           if (parsed?.lesson?.lessonText && parsed?.lesson?.market && checkBleed(parsed.lesson.market, parsed.lesson.lessonText, '').length === 0 && checkFactualV60(parsed.lesson.market, parsed.lesson.lessonText, '').length === 0) {
             const j = await callPool('judge', [{
               role: 'user',
-              content: `Fact-check this ${parsed.lesson.market} travel/money tip. Ensure zero cross-country mixups and concrete factual accuracy. Reply ONLY "PASS" or "FAIL".\nTip: ${parsed.lesson.lessonText}`,
+              content: `Fact-check this ${parsed.lesson.market} local-resident money & time-saving tip. Ensure zero cross-country mixups, zero tourist-only advice to local residents, and concrete factual accuracy. Reply ONLY "PASS" or "FAIL".\nTip: ${parsed.lesson.lessonText}`,
             }], 0, 20);
             if (j.ok && /^PASS\b/i.test(j.content.trim())) {
               newMemories.push({
@@ -747,7 +758,7 @@ async function runMarketOrCfAlignShard() {
         scopedGoldBlock || '(concise money/time action steps)',
         liveFxHint ? `\n[LIVE OFFICIAL FX TODAY] ${liveFxHint}` : '',
         '',
-        `[v62.0 INSTANT SAVINGS CARD FACTORY] Output a scannable Instagram-card solution in ${task.replyLang || 'the user language'}: Line 1 = exact money & minutes saved headline; Lines 2-4 = 3 short numbered steps with verified local apps/prices; Final line = 1 trap warning & official hotline. NEVER invent fake phone numbers (0811-1234-567), NEVER copy raw 6-decimal FX rates, NEVER echo internal rules like (NEVER ...), and NEVER mix foreign currencies or kanji into TH/ID. ${marketLockLine}`,
+        `[v64.1 LOCAL-RESIDENT-FIRST 80/20 INSTANT SAVINGS CARD FACTORY] Default to everyday NATIVE LOCAL RESIDENT money & time savings (never give tourist-only passport tax-free/tourist SIM/arrival visa advice unless the user explicitly asks as a traveler). Output a scannable Instagram-card solution in ${task.replyLang || 'the user language'}: Line 1 = exact net money & minutes saved vs habitual spending; Lines 2-4 = 3 short numbered steps with verified local apps/prices; Final line = 1 hidden-fee/scam trap warning & official hotline. NEVER invent fake phone numbers (0811-1234-567), NEVER copy raw 6-decimal FX rates, NEVER echo internal rules like (NEVER ...), and NEVER mix foreign currencies or kanji into TH/ID. ${marketLockLine}`,
       ].join('\n');
 
       const tokBudget = task.market === 'TH' ? 440 : 360;
