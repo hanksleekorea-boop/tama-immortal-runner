@@ -1,0 +1,60 @@
+name: Tama-chan v69.0 Hourly PC-OFF Red-Team + Self-Evolving Dev AI ($0)
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run Red-Team audit without mutating D1'
+        required: false
+        default: 'false'
+        type: choice
+        options: ['false', 'true']
+  schedule:
+    # Every single hour at minute :17 (24x/day even when PC is completely OFF; avoids :00/:15/:30/:45 6-shard bursts)
+    - cron: '17 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tama-v69-hourly-redteam-rsi
+  cancel-in-progress: false
+
+jobs:
+  hourly-redteam-and-rsi-upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Stage 1-3 - Hourly Cloud Red-Team (MOD-REDTEAM-01) + Self-Evolving Dev AI (MOD-RSI-01) ($0)
+        env:
+          TAMA_V50_API_BASE: ${{ secrets.TAMA_V50_API_BASE }}
+          TAMA_V50_HMAC_SECRET: ${{ secrets.TAMA_V50_HMAC_SECRET }}
+          TAMA_FREE_LLM_KEYS_JSON: ${{ secrets.TAMA_FREE_LLM_KEYS_JSON }}
+          TAMA_DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          TAMA_V69_RECEIPT_PATH: tama-v69-hourly-redteam-rsi-receipt.json
+        run: node tama-v69-hourly-redteam-rsi.mjs
+
+      - name: Stage 4 - Zero-Regression Pareto GEPA Prompt Self-Evolution Tournament ($0)
+        if: ${{ (inputs.dry_run || 'false') != 'true' }}
+        env:
+          TAMA_V50_API_BASE: ${{ secrets.TAMA_V50_API_BASE }}
+          TAMA_V50_HMAC_SECRET: ${{ secrets.TAMA_V50_HMAC_SECRET }}
+          TAMA_FREE_LLM_KEYS_JSON: ${{ secrets.TAMA_FREE_LLM_KEYS_JSON }}
+          TAMA_SHARD: GEPA_REDTEAM
+          TAMA_BATCH_SIZE: '16'
+          TAMA_LOOPS: '1'
+        run: node runner.mjs
+
+      - name: Stage 5 - Upload Hourly Red-Team + RSI Evolution Ledger Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tama-v69-hourly-redteam-rsi-receipt-${{ github.run_number }}
+          path: tama-v69-hourly-redteam-rsi-receipt.json
+          retention-days: 30
+          if-no-files-found: ignore
