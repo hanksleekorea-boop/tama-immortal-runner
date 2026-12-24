@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const V69_VERSION = 'v69.0-CLOUD-HOURLY-REDTEAM-RSI-OS';
+export const V70_REAL_USER_VERSION = 'v70.0-REAL-USER-FIRST-CLOSED-LOOP-OS';
 export const CANONICAL_API_BASE = String(process.env.TAMA_V50_API_BASE || 'https://bangkok.scanners.cc').replace(/\/+$/, '');
 export const D1_SAFE_WRITE_RATIO_LIMIT_PCT = 88;
 export const FORBIDDEN_PAID_HOST_RE = /(?:generativelanguage\.googleapis\.com|aiplatform\.googleapis\.com|vertexai|openai\.com|anthropic\.com)/i;
@@ -153,6 +154,17 @@ export function evaluateCloudLearningRedTeam({ v50Status = {}, auditSamples = {}
       action: 'PRIORITIZE_LOCAL_RESIDENT_HARD_TASKS',
     });
   }
+  const ru = v50Status?.realUserLearning || {};
+  const ruPending = Number(ru.pendingUnlearned || 0) + Number(ru.thumbsDownPending || 0);
+  if (ruPending > 0) {
+    findings.push({
+      id: 'RT-REAL-USER-PENDING-UNLEARNED',
+      domain: 'DOM-03-CUSTOMER-UX',
+      severity: Number(ru.thumbsDownPending || 0) > 0 ? 'HIGH' : 'MEDIUM',
+      detail: `Real LINE user backlog: pendingUnlearned=${ru.pendingUnlearned || 0}, thumbsDownPending=${ru.thumbsDownPending || 0}, hardNegativePending=${ru.hardNegativePending || 0}`,
+      action: 'PROMOTE_REAL_USER_CLOSED_LOOP_V70',
+    });
+  }
 
   // DOM-01: Weakest market identification from live lowScoreTasks (< 78)
   const lowTasks = Array.isArray(auditSamples?.lowScoreTasks) ? auditSamples.lowScoreTasks : [];
@@ -242,6 +254,7 @@ export function planAndGateRsiUpgrades({ redTeamReport, utcHour = 0 } = {}) {
   if (!safeWrites) {
     return {
       mode: 'READ_ONLY_CIRCUIT_BREAKER',
+      runRealUserClosedLoop: false,
       runFirstPrinciples: false,
       runMetaCriticApply: false,
       runHardTaskInjection: false,
@@ -254,6 +267,7 @@ export function planAndGateRsiUpgrades({ redTeamReport, utcHour = 0 } = {}) {
   }
   return {
     mode: 'ACTIVE_HOURLY_REDTEAM_RSI_EVOLUTION',
+    runRealUserClosedLoop: true,
     runFirstPrinciples: true,
     runMetaCriticApply: true,
     runHardTaskInjection: true,
@@ -388,7 +402,8 @@ async function callFreeFleetLlm(messages, { maxTokens = 650, excludeProvider = '
 
 async function signedReq(method, endpointPath, bodyObj = null, hmacSecret = '') {
   const isPost = method === 'POST';
-  const raw = isPost ? JSON.stringify(bodyObj || {}) : '';
+  const qIdx = endpointPath.indexOf('?');
+  const raw = isPost ? JSON.stringify(bodyObj || {}) : (qIdx >= 0 ? endpointPath.slice(qIdx) : '');
   const ts = String(Date.now());
   const sig = crypto.createHmac('sha256', hmacSecret).update(`${ts}.${raw}`).digest('hex');
   const url = `${CANONICAL_API_BASE}${endpointPath}`;
@@ -517,6 +532,110 @@ async function runDualProviderMetaCritic(auditSamples, deterministicBadCards, hm
   };
 }
 
+export function validateRealUserPromotionCandidateV70(item = {}, candidateAnswer = '') {
+  const market = VALID_MARKETS.has(String(item?.market || '').toUpperCase()) ? String(item.market).toUpperCase() : 'TH';
+  const answer = String(candidateAnswer || '').replace(/\s+/g, ' ').trim();
+  if (answer.length < 45 || answer.length > 900) return { ok: false, reason: 'ANSWER_LENGTH_OUT_OF_RANGE' };
+  if (PII_OR_SECRET_RE.test(answer)) return { ok: false, reason: 'PII_OR_SECRET_BLOCKED' };
+  const bleed = detectBleedDeterministic(market, answer);
+  if (!bleed.clean) return { ok: false, reason: `BLEED_BLOCKED:${bleed.hit}` };
+  return { ok: true, market, answer };
+}
+
+async function runRealUserClosedLoopPromotionV70({ queueItems = [], hmacSecret = '', dryRun = false } = {}) {
+  const pending = (Array.isArray(queueItems) ? queueItems : []).slice(0, 4);
+  if (pending.length === 0) {
+    return { ok: true, queuedChecked: 0, promotedCount: 0, skippedReason: 'NO_PENDING_REAL_USER_QUESTIONS' };
+  }
+  const results = [];
+  let promotedCount = 0;
+
+  for (let i = 0; i < pending.length; i += 1) {
+    const item = pending[i];
+    const promptText = String(item?.prompt || '').trim();
+    const market = VALID_MARKETS.has(String(item?.market || '').toUpperCase()) ? String(item.market).toUpperCase() : 'TH';
+    const replyLang = String(item?.replyLang || MARKET_LANG[market] || 'en');
+    if (promptText.length < 6) continue;
+
+    const synthPrompt = [
+      `You are Tama-chan v70.0 Real-User-First Money & Time Saving Expert for ${market}.`,
+      `A real LINE user asked (reply strictly in language "${replyLang}"):`,
+      `Question: ${promptText}`,
+      item?.previousWeakAnswer ? `Previous weak/flagged reply to improve upon: ${String(item.previousWeakAnswer).slice(0, 260)}` : '',
+      `Rules: 1) Lead with concrete numbers (local currency, fare, %, minutes saved) + named official local apps/hotlines for ${market}. 2) NEVER mix apps/currencies/hotlines from other countries. 3) Keep concise (120-500 chars) and actionable in 2-3 numbered steps. 4) If real-time live price/weather/seat availability is asked, honestly state it requires live app verification.`,
+      `Return ONLY valid JSON: {"answer":"...","lesson":"<=180 char summary","triggers":["phrase1","phrase2"],"paraphrases":["alt1","alt2"]}`,
+    ].filter(Boolean).join('\n');
+
+    const llm1 = await callFreeFleetLlm([{ role: 'user', content: synthPrompt }], { maxTokens: 650, seedOffset: new Date().getUTCHours() + i * 2 });
+    if (!llm1.ok) {
+      results.push({ taskId: item.taskId || item.feedbackId || item.querySha256, ok: false, reason: 'NO_FREE_LLM' });
+      continue;
+    }
+    let parsed = null;
+    const m = llm1.content.match(/\{[\s\S]*\}/);
+    if (m) {
+      try { parsed = JSON.parse(m[0]); } catch { parsed = null; }
+    }
+    const answerText = String(parsed?.answer || '').trim();
+    const detCheck = validateRealUserPromotionCandidateV70(item, answerText);
+    if (!detCheck.ok) {
+      results.push({ taskId: item.taskId || item.feedbackId || item.querySha256, ok: false, reason: detCheck.reason });
+      continue;
+    }
+
+    // Disjoint second-provider factuality & safety verification
+    const llm2 = await callFreeFleetLlm([{
+      role: 'user',
+      content: `Independent Red-Team Verifier for ${market} (${replyLang}). Reply ONLY "APPROVE" if this answer is factually safe, concrete, has zero cross-country bleed, and directly answers the user's question; else reply "REJECT".\nQ: ${promptText}\nA: ${detCheck.answer}`,
+    }], { maxTokens: 20, excludeProvider: llm1.providerKey, seedOffset: new Date().getUTCHours() + i * 2 + 3 });
+    const disjointOk = llm2.ok && llm2.providerKey !== llm1.providerKey && /^APPROVE\b/i.test(llm2.content.trim());
+    if (!disjointOk) {
+      results.push({ taskId: item.taskId || item.feedbackId || item.querySha256, ok: false, reason: 'DISJOINT_VERIFIER_REJECTED' });
+      continue;
+    }
+
+    if (dryRun) {
+      promotedCount += 1;
+      results.push({ taskId: item.taskId || item.feedbackId || item.querySha256, ok: true, dryRun: true, provider: llm1.provider });
+      continue;
+    }
+
+    const promoRes = await signedReq('POST', '/api/tama/v50/promote-real-user-answer', {
+      taskId: item.taskId || null,
+      feedbackId: item.feedbackId || null,
+      querySha256: item.querySha256 || null,
+      market,
+      replyLang,
+      prompt: promptText,
+      previousWeakAnswer: item.previousWeakAnswer || '',
+      feedbackReason: item.feedbackReason || 'REAL_LINE_QUESTION',
+      learnedAnswer: detCheck.answer,
+      lessonText: String(parsed?.lesson || '').slice(0, 200),
+      triggers: Array.isArray(parsed?.triggers) ? parsed.triggers.slice(0, 5) : [],
+      paraphrases: Array.isArray(parsed?.paraphrases) ? parsed.paraphrases.slice(0, 3) : [],
+      freeLlmModel: `${llm1.providerKey}+${llm2.providerKey}`,
+      skipLiveMirror: i < pending.length - 1,
+    }, hmacSecret);
+
+    if (promoRes.ok && promoRes.body?.promoted) promotedCount += 1;
+    results.push({
+      taskId: item.taskId || item.feedbackId || item.querySha256,
+      ok: Boolean(promoRes.ok && promoRes.body?.promoted),
+      status: promoRes.status,
+      skillId: promoRes.body?.skillId || null,
+      score: promoRes.body?.score ?? null,
+      reason: promoRes.body?.reason || null,
+    });
+  }
+
+  return {
+    ok: true,
+    queuedChecked: pending.length,
+    promotedCount,
+    results,
+  };
+}
+
 async function runSelfEvolvingHardTaskMutation({ weakestMarket, lowScoreTasks, redTeamFindings, hmacSecret, dryRun }) {
   const mkt = VALID_MARKETS.has(weakestMarket) ? weakestMarket : 'TH';
   const lang = MARKET_LANG[mkt] || 'th';
@@ -531,27 +650,40 @@ async function runSelfEvolvingHardTaskMutation({ weakestMarket, lowScoreTasks, r
     `Return ONLY a valid JSON array: [{"market":"${mkt}","roomType":"user","prompt":"...","expectedKeywords":["kw1","kw2"],"category":"V69_RSI_${mkt}_TRAP"}]`,
   ].join('\n');
 
-  const llm = await callFreeFleetLlm([{ role: 'user', content: prompt }], { maxTokens: 700, seedOffset: new Date().getUTCHours() + 5 });
+  const parseArrayFromLlm = (content = '') => {
+    const m = String(content || '').match(/\[[\s\S]*\]/);
+    if (!m) return [];
+    try {
+      const parsed = JSON.parse(m[0]);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  };
+
+  let llm = await callFreeFleetLlm([{ role: 'user', content: prompt }], { maxTokens: 700, seedOffset: new Date().getUTCHours() + 5 });
   if (!llm.ok) {
     return { ok: true, skipped: true, reason: 'no_free_llm_available', errs: llm.errs || [], added: 0 };
   }
-  let rawArr = [];
-  const m = llm.content.match(/\[[\s\S]*\]/);
-  if (m) {
-    try {
-      const parsed = JSON.parse(m[0]);
-      if (Array.isArray(parsed)) rawArr = parsed;
-    } catch { rawArr = []; }
+  let rawArr = parseArrayFromLlm(llm.content);
+  let retriedProvider = null;
+  // v70.0 Fix: if 1st free provider returns empty/unparseable JSON array, retry once on a disjoint 2nd provider!
+  if (rawArr.length === 0) {
+    const llmRetry = await callFreeFleetLlm([{ role: 'user', content: prompt }], { maxTokens: 700, excludeProvider: llm.providerKey, seedOffset: new Date().getUTCHours() + 8 });
+    if (llmRetry.ok) {
+      rawArr = parseArrayFromLlm(llmRetry.content);
+      retriedProvider = llmRetry.provider;
+      if (rawArr.length > 0) llm = llmRetry;
+    }
   }
   const { accepted, rejected } = validateGeneratedHardTasks(rawArr, mkt);
   if (accepted.length === 0 || dryRun) {
-    return { ok: true, dryRun, provider: llm.provider, acceptedCount: accepted.length, rejectedCount: rejected.length, added: 0 };
+    return { ok: true, dryRun, provider: llm.provider, retriedProvider, acceptedCount: accepted.length, rejectedCount: rejected.length, added: 0 };
   }
   const res = await signedReq('POST', '/api/tama/v50/add-hard-tasks', { tasks: accepted }, hmacSecret);
   return {
     ok: res.ok,
     status: res.status,
     provider: llm.provider,
+    retriedProvider,
     acceptedCount: accepted.length,
     rejectedCount: rejected.length,
     addResult: res.body,
@@ -564,7 +696,7 @@ function writeStepSummaryMarkdown(receipt) {
     `- **Run Time (UTC):** \`${receipt.ranAt}\` · **Mode:** \`${receipt.rsiPlan.mode}\` · **Paid Cost:** \`$0\``,
     `- **Red-Team Verdict:** **\`${receipt.redTeam.verdict}\`** (CRITICAL: ${receipt.redTeam.counts.critical} · HIGH: ${receipt.redTeam.counts.high} · MEDIUM: ${receipt.redTeam.counts.medium}) · **Weakest Market:** \`${receipt.redTeam.weakestMarket}\``,
     `- **Cloud Learning Before → After:** Turns \`${receipt.before.totalTurns} → ${receipt.after.totalTurns}\` · Recent200 Avg \`${receipt.before.recent200Avg} → ${receipt.after.recent200Avg}\` · PassRate \`${receipt.before.recent200PassRate}% → ${receipt.after.recent200PassRate}%\` · HardMined \`${receipt.before.hardMinedTasks} → ${receipt.after.hardMinedTasks}\` · DynamicRules \`${receipt.before.dynamicRules} → ${receipt.after.dynamicRules}\``,
-    `- **Upgrades Applied:** FirstPrinciples=\`${receipt.upgrades.firstPrinciples?.status || 'skip'}\` · MetaCritic=\`${receipt.upgrades.metaCritic?.status || 'skip'}\` (confirmed=${receipt.upgrades.metaCritic?.confirmedCount || 0}) · HardTasksAdded=\`${receipt.upgrades.hardTaskMutation?.addResult?.added ?? 0}\` · DojoRedTeamElo=\`${receipt.upgrades.dojoRedTeamElo?.status || 'skip'}\` · Sleeptime=\`${receipt.upgrades.dojoSleeptime?.status || 'skip'}\``,
+    `- **Upgrades Applied:** RealUserPromoted=\`${receipt.upgrades.realUserClosedLoop?.promotedCount ?? 0}/${receipt.upgrades.realUserClosedLoop?.queuedChecked ?? 0}\` · FirstPrinciples=\`${receipt.upgrades.firstPrinciples?.status || 'skip'}\` · MetaCritic=\`${receipt.upgrades.metaCritic?.status || 'skip'}\` (confirmed=${receipt.upgrades.metaCritic?.confirmedCount || 0}) · HardTasksAdded=\`${receipt.upgrades.hardTaskMutation?.addResult?.added ?? 0}\` · DojoRedTeamElo=\`${receipt.upgrades.dojoRedTeamElo?.status || 'skip'}\` · Sleeptime=\`${receipt.upgrades.dojoSleeptime?.status || 'skip'}\``,
     `- **D1 Daily Write Budget:** \`${receipt.redTeam.writeBudget.used} / ${receipt.redTeam.writeBudget.cap} (${receipt.redTeam.writeBudget.ratioPct}%)\``,
     `- **Live LINE Version:** \`${receipt.after.liveLineVersionId || 'unchanged'}\``,
   ].join('\n');
@@ -584,24 +716,33 @@ export async function runHourlyCloudRedTeamRsi({ dryRun = false } = {}) {
   const ranAt = new Date().toISOString();
   const utcHour = new Date().getUTCHours();
 
-  // Stage 1: Dual Cloud Sensing
-  const [v50BeforeRes, samplesRes, dojoStatusRes] = await Promise.all([
+  // Stage 1: Dual Cloud Sensing (+ v70.0 Real-User Queue Sensing)
+  const [v50BeforeRes, samplesRes, dojoStatusRes, realUserQueueRes] = await Promise.all([
     fetchJsonSafe('/api/tama/v50/status', 'GET'),
     signedReq('GET', '/api/tama/v50/audit-samples', null, hmacSecret),
     fetchJsonSafe('/api/line/v10/dojo/24x7-cloud-status', 'GET'),
+    signedReq('GET', '/api/tama/v50/real-user-queue', null, hmacSecret).catch(() => ({ ok: false, body: { items: [] } })),
   ]);
   if (!v50BeforeRes.ok) throw new Error(`V50_STATUS_HTTP_${v50BeforeRes.status}`);
 
   const v50Before = v50BeforeRes.body || {};
   const auditSamples = samplesRes.ok ? (samplesRes.body || {}) : {};
   const dojoStatus = dojoStatusRes.ok ? (dojoStatusRes.body || {}) : {};
+  const realUserQueueItems = realUserQueueRes?.ok && Array.isArray(realUserQueueRes?.body?.items) ? realUserQueueRes.body.items : [];
 
   // Stage 2: 6-Domain Red-Team Audit
   const redTeam = evaluateCloudLearningRedTeam({ v50Status: v50Before, auditSamples, dojoStatus });
   const rsiPlan = planAndGateRsiUpgrades({ redTeamReport: redTeam, utcHour });
 
-  // Stage 3: Self-Evolving Dev AI Autonomous Upgrades
+  // Stage 2.5 + 3: Self-Evolving Dev AI Autonomous Upgrades (Real-User Questions FIRST!)
   const upgrades = {};
+  if (rsiPlan.runRealUserClosedLoop) {
+    upgrades.realUserClosedLoop = await runRealUserClosedLoopPromotionV70({
+      queueItems: realUserQueueItems,
+      hmacSecret,
+      dryRun,
+    });
+  }
   if (rsiPlan.runFirstPrinciples) {
     upgrades.firstPrinciples = await signedReq('POST', '/api/tama/v50/first-principles-audit', {
       source: 'github_actions_v69_hourly_redteam_rsi',
@@ -657,6 +798,7 @@ export async function runHourlyCloudRedTeamRsi({ dryRun = false } = {}) {
     redTeam,
     rsiPlan,
     upgrades: {
+      realUserClosedLoop: upgrades.realUserClosedLoop || null,
       firstPrinciples: upgrades.firstPrinciples ? { ok: upgrades.firstPrinciples.ok, status: upgrades.firstPrinciples.status, weakestMarket: upgrades.firstPrinciples.body?.directionPillar?.weakestMarket, weakTasksBoosted: upgrades.firstPrinciples.body?.directionPillar?.weakTasksBoosted, quarantinedIg: upgrades.firstPrinciples.body?.systemPillar?.igCardsQuarantinedCount, memrlDeactivated: upgrades.firstPrinciples.body?.systemPillar?.memrlDeactivatedCount } : null,
       metaCritic: upgrades.metaCritic || null,
       hardTaskMutation: upgrades.hardTaskMutation || null,
